@@ -20,8 +20,13 @@ charging temperature guard, and a battery parameters page.
   5 s; a phone-style battery icon shows the level and an estimated time to full / to empty, and a charge/discharge
   power chart (green = charging, orange = discharging) is drawn from the last samples.
 - The dashboard temperature is appended to the top temperature row (`#mud-temps`, as `电池 43.5°C`).
+- The four KPI tiles (temperature/voltage/current/power) carry small sparklines drawn with mu300's own
+  `mu300.common.spark` (the same helper as the home page's rate charts).
+- The large chart is a phone-style battery-level history: hourly bars for the last 24 h, charging hours green
+  (`var(--success)`), other hours blue; it shows "上次充电至 N%" and how long ago that was.
 - The daemon samples current/voltage/capacity/temperature every 3 s into `/run/mu300-battery/history` (last 240
-  samples) for the chart.
+  samples) for the sparklines, and capacity/current every 5 minutes into `/run/mu300-battery/level-history` (last
+  288 samples = 24 h) for the day chart. Both are RAM-only and restart with the plugin's daemon (master switch on).
 
 ## How it coexists with mu300-power
 

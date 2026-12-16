@@ -37,7 +37,7 @@ function parseHistory(h) {
     if (!h || typeof h !== 'string') return [];
     return h.split(';').filter(function(x) { return x.length > 0; }).map(function(l) {
         var p = l.trim().split(/\s+/);
-        return { v: Number(p[1]), i: Number(p[2]) };
+        return { v: Number(p[1]), i: Number(p[2]), cap: Number(p[3]), temp: Number(p[4]) };
     }).filter(function(p) { return isNum(p.v) && isNum(p.i); });
 }
 function statusText(s) {
@@ -68,20 +68,26 @@ return view.extend({
         ]);
 
         var tTemp = E('b', {}, '--'), tVolt = E('b', {}, '--'), tCur = E('b', {}, '--'), tPow = E('b', {}, '--');
+        var spTemp = E('div', { class: 'c', id: 'mb-spark-temp' });
+        var spVolt = E('div', { class: 'c', id: 'mb-spark-volt' });
+        var spCur = E('div', { class: 'c', id: 'mb-spark-cur' });
+        var spPow = E('div', { class: 'c', id: 'mb-spark-pow' });
         var kpis = E('div', { class: 'mud-kpis', style: 'margin-top:10px' }, [
-            E('div', { class: 'mud-kpi' }, [tTemp, E('span', {}, '电池温度')]),
-            E('div', { class: 'mud-kpi' }, [tVolt, E('span', {}, '电压')]),
-            E('div', { class: 'mud-kpi' }, [tCur, E('span', {}, '电流')]),
-            E('div', { class: 'mud-kpi' }, [tPow, E('span', {}, '功率')])
+            E('div', { class: 'mud-kpi' }, [tTemp, E('span', {}, '电池温度'), spTemp]),
+            E('div', { class: 'mud-kpi' }, [tVolt, E('span', {}, '电压'), spVolt]),
+            E('div', { class: 'mud-kpi' }, [tCur, E('span', {}, '电流'), spCur]),
+            E('div', { class: 'mud-kpi' }, [tPow, E('span', {}, '功率'), spPow])
         ]);
 
+        var lastTitle = E('b', { id: 'mb-last-title', style: 'font-size:1.05rem' }, '电量');
+        var lastSub = E('span', { id: 'mb-last-sub', style: 'font-size:.75rem;color:var(--text-muted,var(--text-light,#777))' });
         var chart = E('div', { class: 'mbatt-chart' });
         var chartCard = E('div', { class: 'mud-card' }, [
-            E('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap' }, [
-                E('b', { style: 'font-size:.82rem' }, '充放电功率'),
-                E('span', { style: 'display:flex;gap:12px;font-size:.72rem;color:var(--text-muted,var(--text-light,#777))' }, [
-                    E('span', { style: 'color:var(--success,#2FBF71)' }, '■ 充电'),
-                    E('span', { style: 'color:var(--warning,#F2B544)' }, '■ 放电')
+            E('div', { style: 'display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap' }, [
+                E('div', {}, [lastTitle, E('div', { style: 'margin-top:3px' }, [lastSub])]),
+                E('span', { style: 'display:flex;align-items:center;gap:6px;font-size:.72rem;color:var(--text-muted,var(--text-light,#777))' }, [
+                    E('span', { style: 'display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--success,#2FBF71)' }),
+                    '充电时段'
                 ])
             ]),
             chart
@@ -147,34 +153,95 @@ return view.extend({
             E('div', { class: 'mud-note' }, '总开关关闭后恢复 mu300-power 原生温控（45/40°C）。默认为 45°C 时由原生逻辑处理；自定义阈值、关闭温控或解除限制时由本插件接管充电。')
         ]);
 
-        function drawChart(history) {
+        function drawLevel(historyStr) {
             while (chart.firstChild) chart.removeChild(chart.firstChild);
-            var pts = parseHistory(history).map(function(p) { return p.v * p.i / 1000000000000; });
-            if (pts.length < 2) {
-                chart.appendChild(E('div', { style: 'text-align:center;padding-top:44px;color:var(--text-muted,var(--text-light,#777));font-size:.78rem' }, '正在采集充放电数据…'));
+            var samples = [];
+            if (historyStr) {
+                historyStr.split(';').forEach(function(l) {
+                    if (!l) return;
+                    var p = l.trim().split(/\s+/);
+                    if (p.length >= 3) samples.push({ t: Number(p[0]), cap: Number(p[1]), i: Number(p[2]) });
+                });
+            }
+            var now = Date.now() / 1000;
+            var endH = Math.floor(now / 3600), firstH = endH - 23;
+            var slots = {}, n = 0;
+            samples.forEach(function(s) {
+                var h = Math.floor(s.t / 3600);
+                if (h < firstH || h > endH) return;
+                var b = slots[h] || (slots[h] = { cap: s.cap, chg: false });
+                b.cap = s.cap;
+                if (s.i > 20000) b.chg = true;
+                n++;
+            });
+            var last = null;
+            for (var i = samples.length - 1; i >= 0; i--) {
+                if (samples[i].i > 20000) {
+                    var start = i;
+                    while (start > 0 && samples[start - 1].i > 20000) start--;
+                    var maxCap = 0;
+                    for (var k = start; k <= i; k++) maxCap = Math.max(maxCap, samples[k].cap);
+                    last = { cap: maxCap, endT: samples[i].t, ongoing: i === samples.length - 1 };
+                    break;
+                }
+            }
+            if (!last) {
+                lastTitle.textContent = '暂无充电记录';
+                lastSub.textContent = '';
+            } else if (last.ongoing) {
+                lastTitle.textContent = '正在充电至 ' + last.cap + '%';
+                lastSub.textContent = '现在';
+            } else {
+                lastTitle.textContent = '上次充电至 ' + last.cap + '%';
+                lastSub.textContent = fmtTime((now - last.endT) / 3600) + '前';
+            }
+            if (n < 2) {
+                chart.appendChild(E('div', { style: 'text-align:center;padding-top:44px;color:var(--text-muted,var(--text-light,#777));font-size:.78rem' }, '正在采集电量数据…'));
                 return;
             }
-            var max = Math.max.apply(null, pts.map(Math.abs));
-            if (!(max > 0)) max = 0.5;
             var ns = 'http://www.w3.org/2000/svg';
             var svg = document.createElementNS(ns, 'svg');
-            svg.setAttribute('viewBox', '0 0 300 100');
+            svg.setAttribute('viewBox', '0 0 340 150');
             svg.setAttribute('preserveAspectRatio', 'none');
             svg.style.width = '100%'; svg.style.height = '100%';
-            function line(x1, y1, x2, y2, color) {
+            var left = 34, right = 336, top = 8, bottom = 118;
+            function line(y) {
                 var e = document.createElementNS(ns, 'line');
-                e.setAttribute('x1', x1); e.setAttribute('y1', y1);
-                e.setAttribute('x2', x2); e.setAttribute('y2', y2);
-                e.style.stroke = color; e.setAttribute('stroke-width', 1.6);
+                e.setAttribute('x1', left); e.setAttribute('x2', right);
+                e.setAttribute('y1', y); e.setAttribute('y2', y);
+                e.style.stroke = 'var(--hairline, var(--border, #888))'; e.setAttribute('stroke-width', 1);
                 svg.appendChild(e);
             }
-            line(0, 50, 300, 50, 'var(--hairline, var(--border, #888))');
-            for (var i = 1; i < pts.length; i++) {
-                var x1 = (i - 1) * 300 / (pts.length - 1), x2 = i * 300 / (pts.length - 1);
-                var y1 = 50 - pts[i - 1] / max * 40, y2 = 50 - pts[i] / max * 40;
-                var color = (pts[i] >= 0 && pts[i - 1] >= 0) ? 'var(--success,#2FBF71)' : (pts[i] <= 0 && pts[i - 1] <= 0) ? 'var(--warning,#F2B544)' : 'var(--text-muted,#888)';
-                line(x1, y1, x2, y2, color);
+            function text(x, y, t, anchor) {
+                var e = document.createElementNS(ns, 'text');
+                e.setAttribute('x', x); e.setAttribute('y', y); e.setAttribute('font-size', 9);
+                e.setAttribute('text-anchor', anchor || 'start');
+                e.style.fill = 'var(--text-muted, var(--text-light, #777))';
+                e.textContent = t;
+                svg.appendChild(e);
             }
+            line(top); line((top + bottom) / 2); line(bottom);
+            text(2, top + 3, '100%'); text(2, (top + bottom) / 2 + 3, '50%'); text(2, bottom + 3, '0%');
+            var slotW = (right - left) / 24;
+            for (var h = firstH; h <= endH; h++) {
+                var s = slots[h];
+                if (!s) continue;
+                var x = left + (h - firstH) * slotW + slotW * 0.19;
+                var bw = slotW * 0.62;
+                var cap = Math.max(0, Math.min(100, s.cap));
+                var y = bottom - cap / 100 * (bottom - top);
+                var rect = document.createElementNS(ns, 'rect');
+                rect.setAttribute('x', x.toFixed(1)); rect.setAttribute('y', y.toFixed(1));
+                rect.setAttribute('width', bw.toFixed(1)); rect.setAttribute('height', (bottom - y).toFixed(1));
+                rect.setAttribute('rx', 2);
+                rect.style.fill = s.chg ? 'var(--success,#2FBF71)' : 'var(--brand,var(--primary,#2f7bf6))';
+                svg.appendChild(rect);
+            }
+            [0, 6, 12, 18, 23].forEach(function(idx) {
+                var h = firstH + idx;
+                var label = idx === 23 ? '现在' : ((new Date(h * 3600 * 1000).getHours()) + '时');
+                text(left + idx * slotW + slotW / 2, bottom + 14, label, 'middle');
+            });
             chart.appendChild(svg);
         }
 
@@ -214,7 +281,28 @@ return view.extend({
             dLimit.textContent = lim;
             dGuard.textContent = x.base_guard_off ? '关闭/被接管' : '原生工作';
             dTake.textContent = x.takeover ? '是' : '否';
-            drawChart(x.history);
+            var hs = parseHistory(x.history).filter(function(p) { return isNum(p.v) && isNum(p.i) && isNum(p.temp); });
+            if (hs.length >= 2) {
+                function series(fn) { return hs.map(fn); }
+                function range(a) { var mn = Math.min.apply(null, a), mx = Math.max.apply(null, a); return [mn, mx]; }
+                var aT = series(function(p) { return p.temp / 10; });
+                var aV = series(function(p) { return p.v / 1000000; });
+                var aI = series(function(p) { return p.i / 1000; });
+                var aP = series(function(p) { return p.v * p.i / 1000000000000; });
+                var rT = range(aT), rV = range(aV);
+                spTemp.style.color = tempColor(isNum(x.temp) ? x.temp / 10 : 45);
+                spVolt.style.color = 'var(--info,#0ea5e9)';
+                spCur.style.color = 'var(--brand,var(--primary,#2f7bf6))';
+                var chargingNow = isNum(x.current_now) && x.current_now > 20000;
+                spPow.style.color = chargingNow ? 'var(--success,#2FBF71)' : 'var(--warning,#F2B544)';
+                M.spark(spTemp, aT, rT[0] - 0.3, rT[1] + 0.3, aT.length);
+                M.spark(spVolt, aV, rV[0] - 0.01, rV[1] + 0.01, aV.length);
+                var maxI = Math.max(1, Math.max.apply(null, aI.map(Math.abs)));
+                M.spark(spCur, aI, -maxI, maxI, aI.length);
+                var maxP = Math.max(0.1, Math.max.apply(null, aP.map(Math.abs)));
+                M.spark(spPow, aP, -maxP, maxP, aP.length);
+            }
+            drawLevel(x.level_history);
         }
 
         update(s);

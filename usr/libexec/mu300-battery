@@ -65,6 +65,17 @@ daemon() {
             *) echo "$(date +%s) $volt $curr $cap ${temp:-0}" >> "$RUN/history"
                tail -n 240 "$RUN/history" > "$RUN/history.new" 2>/dev/null && mv "$RUN/history.new" "$RUN/history" ;;
         esac
+        # battery level history for the day chart: one sample every 5 minutes, 288 = 24 h
+        now_s=$(date +%s)
+        last_lv=$(cat "$RUN/level-ts" 2>/dev/null || echo 0)
+        case $cap in
+            ''|*[!0-9]*) ;;
+            *) if [ $((now_s - last_lv)) -ge 300 ]; then
+                   echo "$now_s $cap ${curr:-0}" >> "$RUN/level-history"
+                   echo "$now_s" > "$RUN/level-ts"
+                   tail -n 288 "$RUN/level-history" > "$RUN/level-history.new" 2>/dev/null && mv "$RUN/level-history.new" "$RUN/level-history"
+               fi ;;
+        esac
         take=0
         if [ "$RELEASE" = 1 ] || [ "$THERMAL" = 0 ] || { [ "$THERMAL" = 1 ] && [ "$LIMIT" != 45 ]; }; then take=1; fi
         if [ "$take" = 1 ]; then

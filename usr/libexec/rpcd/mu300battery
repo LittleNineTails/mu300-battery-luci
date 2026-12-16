@@ -40,6 +40,9 @@ call:status)
  if [ -r /run/mu300-battery/history ]; then
    json_add_string history "$(tail -n 120 /run/mu300-battery/history | tr '\n' ';')"
  fi
+ if [ -r /run/mu300-battery/level-history ]; then
+   json_add_string level_history "$(tail -n 288 /run/mu300-battery/level-history | tr '\n' ';')"
+ fi
  json_dump ;;
 call:set)
  . /usr/share/libubox/jshn.sh
