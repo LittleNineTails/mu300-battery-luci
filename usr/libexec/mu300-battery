@@ -51,15 +51,24 @@ restore() {
 }
 
 daemon() {
+    mkdir -p "$RUN" 2>/dev/null
     while :; do
         load
         [ "$MASTER" = 1 ] || break
         CH=$(charger)
+        temp=$(cat "$BAT/temp" 2>/dev/null)
+        volt=$(cat "$BAT/voltage_now" 2>/dev/null)
+        curr=$(cat "$BAT/current_now" 2>/dev/null)
+        cap=$(cat "$BAT/capacity" 2>/dev/null)
+        case $volt$curr$cap in
+            ''|*[!0-9-]*) ;;
+            *) echo "$(date +%s) $volt $curr $cap ${temp:-0}" >> "$RUN/history"
+               tail -n 240 "$RUN/history" > "$RUN/history.new" 2>/dev/null && mv "$RUN/history.new" "$RUN/history" ;;
+        esac
         take=0
         if [ "$RELEASE" = 1 ] || [ "$THERMAL" = 0 ] || { [ "$THERMAL" = 1 ] && [ "$LIMIT" != 45 ]; }; then take=1; fi
         if [ "$take" = 1 ]; then
             takeover
-            temp=$(cat "$BAT/temp" 2>/dev/null)
             want=Fast
             if [ "$RELEASE" != 1 ] && [ "$THERMAL" = 1 ]; then
                 lim=$((LIMIT * 10)); res=$(((LIMIT - 5) * 10)); [ "$res" -lt 0 ] && res=0

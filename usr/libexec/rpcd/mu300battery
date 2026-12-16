@@ -37,6 +37,9 @@ call:status)
  fi
  [ -e /run/mu300/power/switch-failed ] && json_add_boolean base_guard_off 1 || json_add_boolean base_guard_off 0
  [ -e /run/mu300-battery/guard-taken ] || [ -e /run/mu300-battery/we-off ] && json_add_boolean takeover 1 || json_add_boolean takeover 0
+ if [ -r /run/mu300-battery/history ]; then
+   json_add_string history "$(tail -n 120 /run/mu300-battery/history | tr '\n' ';')"
+ fi
  json_dump ;;
 call:set)
  . /usr/share/libubox/jshn.sh

@@ -7,21 +7,23 @@ var started = false, state = null, busy = false;
 
 function paint() {
     if (!state) return;
-    var node = document.getElementById('batt-l');
-    if (!node) return;
-    var span = node.querySelector('.mu300-batt-temp');
+    var host = document.getElementById('mud-temps');
+    if (!host) return;
+    var span = host.querySelector('.mu300-batt-temp');
     var show = state.master && state.show_temp && typeof state.temp === 'number';
-    if (show) {
-        var text = ' · ' + (state.temp / 10).toFixed(1) + ' °C';
-        if (!span) {
-            span = document.createElement('span');
-            span.className = 'mu300-batt-temp';
-            node.appendChild(span);
-        }
-        if (span.textContent !== text) span.textContent = text;
-    } else if (span && span.parentNode) {
-        span.parentNode.removeChild(span);
+    if (!show) {
+        if (span && span.parentNode) span.parentNode.removeChild(span);
+        return;
     }
+    if (!span) {
+        span = document.createElement('span');
+        span.className = 'mu300-batt-temp';
+        host.appendChild(span);
+    }
+    var t = state.temp / 10;
+    span.style.color = t >= 45 ? '#dc2626' : t >= 40 ? '#d97706' : '#16a34a';
+    var text = '电池 ' + t.toFixed(1) + '°C';
+    if (span.textContent !== text) span.textContent = text;
 }
 
 function poll() {
@@ -34,10 +36,10 @@ function poll() {
 }
 
 function observe() {
-    var node = document.getElementById('batt-l');
-    if (!node) { setTimeout(observe, 500); return; }
+    var host = document.getElementById('mud-temps');
+    if (!host) { setTimeout(observe, 500); return; }
     try {
-        new MutationObserver(function() { paint(); }).observe(node, { childList: true, subtree: true, characterData: true });
+        new MutationObserver(function() { paint(); }).observe(host, { childList: true, subtree: true, characterData: true });
     } catch (e) {}
 }
 

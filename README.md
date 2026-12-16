@@ -16,7 +16,12 @@ charging temperature guard, and a battery parameters page.
   take over the charger's `charge_type` itself.
 - **Release thermal limit (解除温控限制充电)**: forces charging regardless of the threshold while the plugin is on.
 - **Metrics**: temperature (0.1 °C), voltage (µV), current (µA), power (computed), health, design capacity, charger
-  `charge_type`, input current limit, and whether the plugin has taken over the guard.
+  `charge_type`, input current limit, and whether the plugin has taken over the guard. The page refreshes itself every
+  5 s; a phone-style battery icon shows the level and an estimated time to full / to empty, and a charge/discharge
+  power chart (green = charging, orange = discharging) is drawn from the last samples.
+- The dashboard temperature is appended to the top temperature row (`#mud-temps`, as `电池 43.5°C`).
+- The daemon samples current/voltage/capacity/temperature every 3 s into `/run/mu300-battery/history` (last 240
+  samples) for the chart.
 
 ## How it coexists with mu300-power
 
