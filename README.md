@@ -3,37 +3,70 @@
 Battery management plugin for ZTE U30 Air running MU300 OpenWrt: battery temperature on the MU300 dashboard, a
 charging temperature guard, and a battery parameters page.
 
+## 电源管理改动与内核适配（必看）
+
+本插件只做用户态 / 运行时控制；真正改变 U30 Air 充电上限和 PD 请求的内核改动在 AirSIM 内核构建仓库
+[airsim-mu300-6.18](https://github.com/LittleNineTails/airsim-mu300-6.18)，详细记录见
+[docs/charging-3a.md](https://github.com/LittleNineTails/airsim-mu300-6.18/blob/main/docs/charging-3a.md)。
+后续升级内核 / 发行版时必须同步迁移，不能只换官方内核。
+
+| 层 | 位置 / 开关 | 行为与依赖 |
+| --- | --- | --- |
+| 内核 | `drivers/power/supply/bq256xx_charger.c`：`u30air_3a` 默认 `true` | 充电电流上限 1.98 A → 3 A；没有这项改动时，插件无法把充电电流提到 3 A |
+| 内核 | `drivers/usb/typec/tcpm/ump9620-tcpc.c`：`UMP9620_SINK_MAX_MA` 3000 | PD 5 V 由请求 2 A 改为 3 A；必须重编并安装 `ump9620-tcpc.ko` |
+| 构建 | AirSIM 的 `scripts/charging-3a.py`、`scripts/prepare-kernel-build.py`、`build.sh`、`dsp-kernel.yml` | 在内核打完 MU-300 补丁后应用；同时保留 `arch/arm64/mm/init.c` 的 DSP 预留 |
+| 插件 | **USB PD** 开关 | 真实调用 `mu300-usb pd on/off`；是独立的 USB-C 模式开关，不受电池总开关的温控逻辑影响 |
+| 插件 | **3A 输入** 开关 | 仅在总开关开启时把 `input_current_limit` 强制为 3 A；关闭该开关或总开关时恢复 2 A；是输入侧备份 |
+| 插件 | 温度阈值 / 解除限制 | 阈值 ≠ 45°C、关闭温控或解除限制时，禁用 `mu300-power` 原生 guard 并由插件接管；总开关关闭恢复原生 45/40°C 控制 |
+
+AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包含 bq 3 A 与 DSP 预留；PD 3 A 的
+`ump9620-tcpc.ko` 在音频产物（`u30air-6.18.67-audio-candidate`）中，需单独安装到 `/lib/modules/<内核版本>/`。
+升级内核时要一起迁移 DSP 预留、上面两个驱动改动、两个构建脚本和 PD 模块；否则会丢失 DSP 预留、PD 3A 或 3A 充电。
+
+验证：
+
+```sh
+cat /sys/module/bq256xx_charger/parameters/u30air_3a        # Y
+cat /sys/class/power_supply/bq256xx-charger/input_current_limit  # 3000000（PD 3A / 3A 输入）
+dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
+```
+
+2026-12-16 实机验证：新内核 + 打补丁 PD 模块下，`u30air_3a=Y`、DSP 预留正常、`audio_available: true`、PD
+日志 `USB PD: input current 3000 mA`。当时电量 97%，电池电流受 CV 阶段限制；尚未测量满 3 A 入电池。
+
 ## Features
 
 - **Service → MU300 电池** page: capacity, temperature, voltage, current, power, health (kernel health + design
   capacity), charge status, charger state; and the switches below.
-- **Master switch (启用电池管理插件)**: off = plugin fully idle. The service is stopped, temperature is not shown on the
-  dashboard, and `mu300-power`'s own charging guard is restored (45/40 °C).
+- **Master switch (启用电池管理插件)**: off stops the plugin service; temperature is not shown on the dashboard,
+  `mu300-power`'s own charging guard is restored (45/40 °C), and a plugin-forced 3 A input is restored to 2 A.
+  The separate **USB PD** switch remains an independent USB-C mode control.
 - **Show battery temperature on the dashboard (在设备详情页显示电池温度)**: appends `· 43.9 °C` to the battery line of the
   MU300 home/device card.
 - **Thermal limit (温控限充)** with a **threshold in °C** (20–80, default 45, resumes 5 °C below): when the threshold
   is the default 45 the plugin leaves `mu300-power`'s native guard in charge; any other threshold makes the plugin
   take over the charger's `charge_type` itself.
 - **Release thermal limit (解除温控限制充电)**: forces charging regardless of the threshold while the plugin is on.
-- **USB PD (USB PD)**: experimental `mu300-usb pd on|off` switch. U30 Air's PD stack currently negotiates 5 V and
-  only requests 2 A; higher PDOs of a PD charger (including your 5 V/3 A, 9 V/3 A) are not requested.
-- **3A input (3A 输入)**: forces the charger's input-current limit to 3 A (needs master on and a source that can
-  supply it; this can exceed the PD/BC1.2 negotiated value, use with a capable charger). The driver still caps the
-  battery charge current at 1.98 A; kernel 3 A charging needs the boot parameter
-  `bq256xx_charger.u30air_3a=1` (read-only at runtime, shown as `内核 3A 模式`). Turning the master off restores 2 A
-  input if the plugin set 3 A.
-- **Metrics**: temperature (0.1 °C), voltage (µV), current (µA), power (computed), health, design capacity, charger
-  `charge_type`, input current limit, and whether the plugin has taken over the guard. The page refreshes itself every
-  2 s; a phone-style battery icon shows the level and an estimated time to full / to empty, and a charge/discharge
-  power chart (green = charging, orange = discharging) is drawn from the last samples.
+- **USB PD (USB PD)**: real `mu300-usb pd on|off` switch. With the stock kernel the U30 Air PD stack asks
+  for 5 V/2 A; with the AirSIM power patches it asks for 5 V/3 A. The sink still never requests 9 V/20 V
+  (the device's `cm-charge-voltage-max` is 6.5 V).
+- **3A input (3A 输入)**: a manual input-side backup that forces `input_current_limit` to 3 A while the master
+  switch is on (restored to 2 A when the switch or master is off). It needs a source that can supply 3 A and may
+  exceed the PD/BC1.2 negotiated value. The AirSIM kernel build enables `bq256xx_charger.u30air_3a` by default for
+  true 3 A charging; without that kernel patch the driver still caps charge current at 1.98 A.
+- **Metrics**: temperature (0.1 °C), voltage (µV), current (µA), power (computed, signed), health, design capacity,
+  charger `charge_type`, input current limit, and whether the plugin has taken over the guard. The page refreshes
+  itself every 2 s; a battery icon shows the level and estimated time to full / to empty, with KPI sparklines and a
+  battery-level chart with 柱状/曲线 modes.
 - The dashboard temperature is appended to the top temperature row (`#mud-temps`, as `电池 43.5°C`).
 - The four KPI tiles (temperature/voltage/current/power) carry small sparklines drawn with mu300's own
   `mu300.common.spark` (the same helper as the home page's rate charts).
-- The large chart shows battery level with 柱状/曲线 buttons; it adapts its window to the available history (up to 24 h), charging periods green
-  (`var(--success)`), other hours blue; it shows "上次充电至 N%" and how long ago that was.
+- The large chart has 柱状/曲线 buttons and adapts its window to the available history (up to 24 h); charging samples
+  are green, other samples blue; it shows "上次充电至 N%" and how long ago that was.
 - The daemon samples current/voltage/capacity/temperature every 3 s into `/run/mu300-battery/history` (last 240
-  samples) for the sparklines, and capacity/current every 5 minutes into `/run/mu300-battery/level-history` (last
-  288 samples = 24 h) for the day chart. Both are RAM-only and restart with the plugin's daemon (master switch on).
+  samples) for the sparklines, and capacity/current every 5 minutes into `/mnt/mu300-disk/extra/mu300-battery/level-history`
+  (last 288 samples = 24 h, fallback `/run/mu300-battery/level-history`) for the day chart. The fast sparkline history
+  is RAM-only; the level history survives plugin restarts and reboots.
 
 ## Chart and live values
 
