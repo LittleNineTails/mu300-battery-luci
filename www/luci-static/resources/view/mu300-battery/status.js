@@ -46,6 +46,53 @@ function statusText(s) {
 }
 function tempColor(t) { return M.qCol(t >= 50 ? 'poor' : t >= 45 ? 'fair' : 'good'); }
 
+/* Sparkline whose line/area switches between charge and discharge at each actual sign change. */
+function sparkSigned(el, arr, min, max, eps) {
+    if (!el || !arr || arr.length < 2) return;
+    var w = 100, h = 34, pts = [];
+    for (var i = 0; i < arr.length; i++) {
+        pts.push([i / (arr.length - 1) * w,
+            h - Math.max(0, Math.min(1, (arr[i] - min) / (max - min || 1))) * (h - 3) - 1.5]);
+    }
+    var POS = 'var(--success,#2FBF71)', NEG = 'var(--warning,#F2B544)', IDLE = 'var(--text-muted,var(--text-light,#777))';
+    var y0 = h - Math.max(0, Math.min(1, (0 - min) / (max - min || 1))) * (h - 3) - 1.5;
+    function color(v) { return v > 0 ? POS : v < 0 ? NEG : IDLE; }
+    var groups = [];
+    function add(x1, y1, x2, y2, c) {
+        var g = groups.length ? groups[groups.length - 1] : null;
+        if (!g || g.c !== c || Math.abs(g.x - x1) > 0.01 || Math.abs(g.y - y1) > 0.01) {
+            g = { c: c, x: x2, y: y2, d: [[x1, y1], [x2, y2]] };
+            groups.push(g);
+        } else {
+            g.d.push([x2, y2]);
+            g.x = x2; g.y = y2;
+        }
+    }
+    for (var j = 1; j < arr.length; j++) {
+        var v1 = arr[j - 1], v2 = arr[j], p1 = pts[j - 1], p2 = pts[j];
+        var idle = Math.abs(v1) <= eps && Math.abs(v2) <= eps;
+        if (!idle && ((v1 > 0 && v2 < 0) || (v1 < 0 && v2 > 0))) {
+            var x0 = p1[0] + (0 - v1) / (v2 - v1) * (p2[0] - p1[0]);
+            if (Math.abs(x0 - p1[0]) > 0.01) add(p1[0], p1[1], x0, y0, color(v1));
+            if (Math.abs(p2[0] - x0) > 0.01) add(x0, y0, p2[0], p2[1], color(v2));
+        } else {
+            add(p1[0], p1[1], p2[0], p2[1], idle ? IDLE : color(v1 + v2));
+        }
+    }
+    var svg = '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">';
+    if (min < 0 && max > 0)
+        svg += '<line x1="0" x2="' + w + '" y1="' + y0.toFixed(1) + '" y2="' + y0.toFixed(1) + '" style="stroke:var(--hairline,var(--border,#888));stroke-opacity:.35;stroke-width:.6"/>';
+    groups.forEach(function(g) {
+        var d = '';
+        g.d.forEach(function(p, i) { d += (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1); });
+        var first = g.d[0], last = g.d[g.d.length - 1];
+        svg += '<path d="' + d + 'L' + last[0].toFixed(1) + ',' + h + 'L' + first[0].toFixed(1) + ',' + h + 'Z" style="fill:' + g.c + ';fill-opacity:.14"/>';
+        svg += '<path d="' + d + '" style="fill:none;stroke:' + g.c + ';stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round" vector-effect="non-scaling-stroke"/>';
+    });
+    svg += '</svg>';
+    el.innerHTML = svg;
+}
+
 return view.extend({
     load: callStatus,
     render: function(s) {
@@ -366,15 +413,12 @@ return view.extend({
                 var rT = range(aT), rV = range(aV);
                 spTemp.style.color = tempColor(isNum(x.temp) ? x.temp / 10 : 45);
                 spVolt.style.color = 'var(--info,#0ea5e9)';
-                var curColor = chargingNow ? 'var(--success,#2FBF71)' : dischargingNow ? 'var(--warning,#F2B544)' : 'var(--text-muted,var(--text-light,#777))';
-                spCur.style.color = curColor;
-                spPow.style.color = curColor;
                 M.spark(spTemp, aT, rT[0] - 0.3, rT[1] + 0.3, aT.length);
                 M.spark(spVolt, aV, rV[0] - 0.01, rV[1] + 0.01, aV.length);
                 var maxI = Math.max(1, Math.max.apply(null, aI.map(Math.abs)));
-                M.spark(spCur, aI, -maxI, maxI, aI.length);
+                sparkSigned(spCur, aI, -maxI, maxI, 20);
                 var maxP = Math.max(0.1, Math.max.apply(null, aP.map(Math.abs)));
-                M.spark(spPow, aP, -maxP, maxP, aP.length);
+                sparkSigned(spPow, aP, -maxP, maxP, 0.08);
             }
             drawLevel(x.level_history, x.capacity, x.current_now);
         }
