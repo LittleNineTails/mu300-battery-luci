@@ -1,0 +1,11 @@
+# MU300 battery management plugin (mu300-battery-luci)
+# Master switch: 0 = plugin fully off (mu300-power's own charge guard controls charging again)
+MASTER=1
+# Show battery temperature on the MU300 dashboard
+SHOW_TEMP=1
+# Enforce a battery temperature charging limit (uses LIMIT below)
+THERMAL=1
+# Temperature limit in degrees Celsius; resume 5 C below
+LIMIT=45
+# Force charging even above the limit (解除温控限制充电)
+RELEASE=0

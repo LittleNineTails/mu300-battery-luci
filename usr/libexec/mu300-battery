@@ -1,0 +1,95 @@
+#!/bin/sh
+# mu300-battery -- battery temperature charging guard for the MU300 battery plugin.
+# While it takes over (release, no thermal limit, or a custom threshold) it disables mu300-power's charge guard
+# through its switch-failed marker so the two do not fight, and restores it when the plugin hands back.
+CONF=/etc/mu300/battery.conf
+RUN=/run/mu300-battery
+GUARD=/run/mu300/power/switch-failed
+BAT=/sys/class/power_supply/sc27xx-fgu
+
+load() {
+    . "$CONF" 2>/dev/null || true
+    MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}
+}
+
+charger() {
+    for d in /sys/class/power_supply/*; do
+        case ${d##*/} in *bq256*) [ -w "$d/charge_type" ] && { printf '%s' "$d"; return 0; } ;; esac
+    done
+    for d in /sys/class/power_supply/*; do
+        [ "$(cat "$d/type" 2>/dev/null)" = USB ] && [ -w "$d/charge_type" ] && { printf '%s' "$d"; return 0; }
+    done
+    return 1
+}
+
+write_type() {
+    [ -n "$CH" ] || return 0
+    [ "$(cat "$CH/charge_type" 2>/dev/null)" = "$1" ] && return 0
+    echo "$1" > "$CH/charge_type" 2>/dev/null || logger -t mu300-battery "could not write $1 to $CH/charge_type"
+}
+
+takeover() {
+    mkdir -p "$RUN" /run/mu300/power 2>/dev/null
+    if [ ! -e "$GUARD" ]; then
+        : > "$GUARD" 2>/dev/null && : > "$RUN/guard-taken"
+    fi
+}
+
+handback() {
+    if [ -f "$RUN/guard-taken" ]; then
+        rm -f "$GUARD" "$RUN/guard-taken"
+    fi
+    if [ -f "$RUN/we-off" ]; then
+        write_type Fast
+        rm -f "$RUN/we-off"
+    fi
+}
+
+restore() {
+    handback
+    rm -rf "$RUN"
+}
+
+daemon() {
+    while :; do
+        load
+        [ "$MASTER" = 1 ] || break
+        CH=$(charger)
+        take=0
+        if [ "$RELEASE" = 1 ] || [ "$THERMAL" = 0 ] || { [ "$THERMAL" = 1 ] && [ "$LIMIT" != 45 ]; }; then take=1; fi
+        if [ "$take" = 1 ]; then
+            takeover
+            temp=$(cat "$BAT/temp" 2>/dev/null)
+            want=Fast
+            if [ "$RELEASE" != 1 ] && [ "$THERMAL" = 1 ]; then
+                lim=$((LIMIT * 10)); res=$(((LIMIT - 5) * 10)); [ "$res" -lt 0 ] && res=0
+                case $temp in
+                    ''|*[!0-9-]*) want=Fast ;;
+                    *) if [ "$temp" -ge "$lim" ]; then want=N/A
+                       elif [ "$temp" -le "$res" ]; then want=Fast
+                       else [ "$(cat "$CH/charge_type" 2>/dev/null)" = N/A ] && want=N/A || want=Fast
+                       fi ;;
+                esac
+            elif [ "$THERMAL" = 0 ] && [ "$RELEASE" != 1 ]; then
+                want=Fast
+            fi
+            if [ "$want" = N/A ]; then
+                write_type N/A
+                : > "$RUN/we-off"
+            else
+                write_type Fast
+                rm -f "$RUN/we-off"
+            fi
+        else
+            handback
+        fi
+        sleep 3
+    done
+    restore
+}
+
+case ${1:-daemon} in
+    daemon) daemon ;;
+    restore) restore ;;
+    *) echo "usage: mu300-battery daemon|restore" >&2; exit 2 ;;
+esac
