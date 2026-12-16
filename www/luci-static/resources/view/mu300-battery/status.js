@@ -31,7 +31,7 @@ return view.extend({
             row('健康度', health + '（设计容量 ' + design + '）'),
             row('充电状态', s.status || '--'),
             row('充电器', [s.charger_charge_type || '--', ' · ', s.charger_status || '--', ' · ', s.charger_usb_type || '--'].join('')),
-            row('输入限流', (s.charger_input_current_limit ? (Number(String(s.charger_input_current_limit).match(/\d+/) || [0])[0] / 1000) + ' mA' : '--')),
+            row('输入限流', (s.charger_input_current_limit ? ((Number(String(s.charger_input_current_limit).match(/\d+/) ? String(s.charger_input_current_limit).match(/\d+/)[0] : 0) / 1000).toFixed(0)) + ' mA' : '--')),
             row('mu300-power 温控', base),
             row('插件接管', take)
         ]);
