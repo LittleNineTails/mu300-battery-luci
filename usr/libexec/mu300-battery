@@ -4,6 +4,7 @@
 # through its switch-failed marker so the two do not fight, and restores it when the plugin hands back.
 CONF=/etc/mu300/battery.conf
 RUN=/run/mu300-battery
+LEVEL_DIR=/mnt/mu300-disk/extra/mu300-battery
 GUARD=/run/mu300/power/switch-failed
 BAT=/sys/class/power_supply/sc27xx-fgu
 
@@ -57,6 +58,13 @@ restore() {
 
 daemon() {
     mkdir -p "$RUN" 2>/dev/null
+    if [ -d /mnt/mu300-disk ] && mkdir -p "$LEVEL_DIR" 2>/dev/null && [ -w "$LEVEL_DIR" ]; then
+        LEVEL="$LEVEL_DIR/level-history"; LEVEL_TS="$LEVEL_DIR/level-ts"
+    else
+        LEVEL="$RUN/level-history"; LEVEL_TS="$RUN/level-ts"
+    fi
+    if [ ! -f "$LEVEL" ] && [ -f "$RUN/level-history" ]; then cp "$RUN/level-history" "$LEVEL" 2>/dev/null; fi
+    if [ ! -f "$LEVEL_TS" ] && [ -f "$RUN/level-ts" ]; then cp "$RUN/level-ts" "$LEVEL_TS" 2>/dev/null; fi
     while :; do
         load
         [ "$MASTER" = 1 ] || break
@@ -82,13 +90,13 @@ daemon() {
         esac
         # battery level history for the day chart: one sample every 5 minutes, 288 = 24 h
         now_s=$(date +%s)
-        last_lv=$(cat "$RUN/level-ts" 2>/dev/null || echo 0)
+        last_lv=$(cat "$LEVEL_TS" 2>/dev/null || echo 0)
         case $cap in
             ''|*[!0-9]*) ;;
             *) if [ $((now_s - last_lv)) -ge 300 ]; then
-                   echo "$now_s $cap ${curr:-0}" >> "$RUN/level-history"
-                   echo "$now_s" > "$RUN/level-ts"
-                   tail -n 288 "$RUN/level-history" > "$RUN/level-history.new" 2>/dev/null && mv "$RUN/level-history.new" "$RUN/level-history"
+                   echo "$now_s $cap ${curr:-0}" >> "$LEVEL"
+                   echo "$now_s" > "$LEVEL_TS"
+                   tail -n 288 "$LEVEL" > "$LEVEL.new" 2>/dev/null && mv "$LEVEL.new" "$LEVEL"
                fi ;;
         esac
         take=0

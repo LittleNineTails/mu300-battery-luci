@@ -29,7 +29,7 @@ charging temperature guard, and a battery parameters page.
 - The dashboard temperature is appended to the top temperature row (`#mud-temps`, as `电池 43.5°C`).
 - The four KPI tiles (temperature/voltage/current/power) carry small sparklines drawn with mu300's own
   `mu300.common.spark` (the same helper as the home page's rate charts).
-- The large chart is a phone-style battery-level history: hourly bars for the last 24 h, charging hours green
+- The large chart shows battery level with 柱状/曲线 buttons; it adapts its window to the available history (up to 24 h), charging periods green
   (`var(--success)`), other hours blue; it shows "上次充电至 N%" and how long ago that was.
 - The daemon samples current/voltage/capacity/temperature every 3 s into `/run/mu300-battery/history` (last 240
   samples) for the sparklines, and capacity/current every 5 minutes into `/run/mu300-battery/level-history` (last
@@ -41,6 +41,7 @@ charging temperature guard, and a battery parameters page.
 - The level card has 柱状 / 曲线 buttons (bar chart groups samples, line chart draws 5-minute samples; both include the live sample).
 - Charging and discharging use different colors: green for charging, amber/orange for discharging current/power and blue battery fill when not charging/low percentages stay amber/red. The chart history (`history`, `level-history`) is preserved across service restarts so the bar/line view can accumulate.
 - The SVG is drawn at the measured pixel width and uses 12 px labels, avoiding the old viewBox stretching that made fonts look wrong.
+- Level history is kept in `/mnt/mu300-disk/extra/mu300-battery/` (fallback `/run/mu300-battery`) so it survives plugin restarts and reboots; the fast 5-minute history remains in `/run`.
 
 ## AirSIM kernel build integration (PD 3A and 3A charging)
 
