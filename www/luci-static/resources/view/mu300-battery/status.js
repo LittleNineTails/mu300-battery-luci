@@ -33,7 +33,10 @@ function fmtTime(h) {
     if (!isNum(h) || h <= 0 || h > 999) return '--';
     var n = Math.round(h * 60), hh = Math.floor(n / 60), mm = n % 60;
     if (hh > 48) return '--';
-    return (hh ? hh + ' 小时 ' : '') + mm + ' 分';
+    var parts = [];
+    if (hh) parts.push(_('%d h').format(hh));
+    parts.push(_('%d min').format(mm));
+    return parts.join(' ');
 }
 function parseHistory(h) {
     if (!h || typeof h !== 'string') return [];
@@ -44,7 +47,7 @@ function parseHistory(h) {
 }
 function statusText(s) {
     var st = String(s || '');
-    return st === 'Charging' ? '充电中' : st === 'Discharging' ? '放电中' : st === 'Full' ? '已充满' : st === 'Not charging' ? '未充电' : (st || '--');
+    return st === 'Charging' ? _('Charging') : st === 'Discharging' ? _('Discharging') : st === 'Full' ? _('Fully charged') : st === 'Not charging' ? _('Not charging') : (st || '--');
 }
 function tempColor(t) { return M.qCol(t >= 50 ? 'poor' : t >= 45 ? 'fair' : 'good'); }
 
@@ -98,7 +101,7 @@ function sparkSignedMagnitude(el, arr, eps) {
 return view.extend({
     load: callStatus,
     render: function(s) {
-        if (!s || s.error) return E('p', {}, '无法读取电池信息。');
+        if (!s || s.error) return E('p', {}, _('Unable to read battery information.'));
         M.injectCss();
         var notify = function(m) { ui.addNotification(null, E('p', {}, m)); };
         var cur = { master: !!s.master, show_temp: !!s.show_temp, thermal: !!s.thermal, release: !!s.release, pd: !!s.pd, input_3a: !!s.input_3a, limit: s.limit || 45 };
@@ -122,19 +125,19 @@ return view.extend({
         var spCur = E('div', { class: 'c', id: 'mb-spark-cur' });
         var spPow = E('div', { class: 'c', id: 'mb-spark-pow' });
         var kpis = E('div', { class: 'mud-kpis mbatt-kpis', style: 'margin-top:10px' }, [
-            E('div', { class: 'mud-kpi' }, [tTemp, E('span', {}, '电池温度'), spTemp]),
-            E('div', { class: 'mud-kpi' }, [tVolt, E('span', {}, '电压'), spVolt]),
-            E('div', { class: 'mud-kpi' }, [tCur, E('span', {}, '电流'), spCur]),
-            E('div', { class: 'mud-kpi' }, [tPow, E('span', {}, '功率'), spPow])
+            E('div', { class: 'mud-kpi' }, [tTemp, E('span', {}, _('Battery temperature')), spTemp]),
+            E('div', { class: 'mud-kpi' }, [tVolt, E('span', {}, _('Voltage')), spVolt]),
+            E('div', { class: 'mud-kpi' }, [tCur, E('span', {}, _('Current')), spCur]),
+            E('div', { class: 'mud-kpi' }, [tPow, E('span', {}, _('Power draw')), spPow])
         ]);
 
-        var lastTitle = E('b', { id: 'mb-last-title', style: 'font-size:1.05rem' }, '电量');
+        var lastTitle = E('b', { id: 'mb-last-title', style: 'font-size:1.05rem' }, _('Battery'));
         var lastSub = E('span', { id: 'mb-last-sub', style: 'font-size:.75rem;color:var(--text-muted,var(--text-light,#777))' });
         var chartMode = 'line';
         try { var savedMode = localStorage.getItem('mu300-battery-chart'); if (savedMode === 'bar' || savedMode === 'line') chartMode = savedMode; } catch (e) {}
         var lastLevel = {};
-        var modeBar = E('button', { class: 'mud-btn' + (chartMode === 'bar' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, '柱状');
-        var modeLine = E('button', { class: 'mud-btn' + (chartMode === 'line' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, '曲线');
+        var modeBar = E('button', { class: 'mud-btn' + (chartMode === 'bar' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, _('Bars'));
+        var modeLine = E('button', { class: 'mud-btn' + (chartMode === 'line' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, _('Curve'));
         function redrawLevel() { if (lastLevel.history !== undefined) drawLevel(lastLevel.history, lastLevel.cap, lastLevel.current); }
         function setChartMode(m) {
             chartMode = m;
@@ -153,7 +156,7 @@ return view.extend({
                     modeBar, modeLine,
                     E('span', { style: 'display:flex;align-items:center;gap:5px;font-size:.72rem;color:var(--text-muted,var(--text-light,#777));margin-left:2px' }, [
                         E('span', { style: 'display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--success,#2FBF71)' }),
-                        '充电时段'
+                        _('Charging period')
                     ])
                 ])
             ]),
@@ -164,11 +167,11 @@ return view.extend({
         var drow = function(label, node) { return E('tr', {}, [E('td', {}, label), E('td', {}, node)]); };
         var more = E('div', { class: 'mud-card mbatt-more' }, [
             E('details', {}, [
-                E('summary', {}, '更多信息'),
+                E('summary', {}, _('More information')),
                 E('table', {}, [
-                    drow('健康度', dHealth), drow('充电器', dCharger), drow('充电器类型', dUsb),
-                    drow('输入限流', dLimit), drow('充电电流上限', dCap),
-                    drow('USB PD', dPd), drow('mu300-power 温控', dGuard), drow('插件接管', dTake)
+                    drow(_('Health'), dHealth), drow(_('Charger'), dCharger), drow(_('Charger type'), dUsb),
+                    drow(_('Input current limit'), dLimit), drow(_('Charge current limit'), dCap),
+                    drow(_('USB PD'), dPd), drow(_('mu300-power thermal guard'), dGuard), drow(_('Plugin takeover'), dTake)
                 ])
             ])
         ]);
@@ -185,7 +188,7 @@ return view.extend({
                 var next = !cur[key];
                 var over = {}; over[key] = next;
                 callSet.apply(null, args(over)).then(function(r) {
-                    if (!r || !r.ok) throw new Error((r && r.error) || '保存失败');
+                    if (!r || !r.ok) throw new Error(_((r && r.error) || 'Save failed'));
                     cur[key] = next;
                     b.classList.toggle('on', next);
                     b.disabled = false;
@@ -193,20 +196,20 @@ return view.extend({
             });
             return b;
         }
-        var masterBtn = makeBtn('master', '插件总开关');
-        var showBtn = makeBtn('show_temp', '显示电池温度');
-        var thermalBtn = makeBtn('thermal', '温控限充');
-        var releaseBtn = makeBtn('release', '解除温控限制');
+        var masterBtn = makeBtn('master', _('Master switch'));
+        var showBtn = makeBtn('show_temp', _('Show battery temperature'));
+        var thermalBtn = makeBtn('thermal', _('Thermal charge limit'));
+        var releaseBtn = makeBtn('release', _('Release thermal limit'));
         var pdBtn = makeBtn('pd', 'USB PD');
-        var in3Btn = makeBtn('input_3a', '3A 输入');
+        var in3Btn = makeBtn('input_3a', _('3A input'));
         var limit = E('input', { type: 'number', min: 20, max: 80, value: cur.limit });
-        var limitBtn = E('button', { class: 'mud-btn', type: 'button' }, '应用阈值');
+        var limitBtn = E('button', { class: 'mud-btn', type: 'button' }, _('Apply threshold'));
         limitBtn.addEventListener('click', function() {
             limitBtn.disabled = true;
             callSet.apply(null, args({})).then(function(r) {
-                if (!r || !r.ok) throw new Error((r && r.error) || '保存失败');
+                if (!r || !r.ok) throw new Error(_((r && r.error) || 'Save failed'));
                 cur.limit = Number(limit.value);
-                notify('阈值已应用。');
+                notify(_('Threshold applied.'));
             }).catch(function(e) { notify(e.message); })
             .then(function() { limitBtn.disabled = false; });
         });
@@ -216,11 +219,11 @@ return view.extend({
                 masterBtn, showBtn, thermalBtn, releaseBtn, pdBtn, in3Btn
             ]),
             E('div', { class: 'mbatt-threshold' }, [
-                E('span', { style: 'font-size:.8rem;color:var(--text-muted,var(--text-light,#777))' }, '温控阈值'),
-                limit, E('span', { style: 'font-size:.78rem;color:var(--text-muted,var(--text-light,#777))' }, '°C（20–80，默认 45）'), limitBtn
+                E('span', { style: 'font-size:.8rem;color:var(--text-muted,var(--text-light,#777))' }, _('Thermal threshold')),
+                limit, E('span', { style: 'font-size:.78rem;color:var(--text-muted,var(--text-light,#777))' }, _('°C (20–80, default 45)')), limitBtn
             ]),
-            E('div', { class: 'mud-note' }, '总开关关闭后恢复 mu300-power 原生温控（45/40°C）并恢复 2A 输入。默认为 45°C 时由原生逻辑处理；自定义阈值、关闭温控或解除限制时由本插件接管充电。'),
-            E('div', { class: 'mud-note' }, 'USB PD：调用 mu300-usb pd。AirSIM 新内核已含 PD 3A 与 3A 充电时，通常不需要打开 3A 输入；本开关是强制输入限流 3A 的备份（需总开关开启、3A 电源，可能超过 PD/BC1.2 协商值）。原生内核下驱动充电电流仍上限 1.98A。')
+            E('div', { class: 'mud-note' }, _('With the master switch off, the native mu300-power guard (45/40 °C) and the 2 A input limit are restored. At the default 45 °C the native guard is used; any other threshold, thermal off or release lets this plugin take over charging.')),
+            E('div', { class: 'mud-note' }, _('USB PD calls mu300-usb pd. With the AirSIM kernel (PD 3A and 3A charging) this 3A input switch is usually not needed; it is a backup that forces a 3 A input-current limit (master on, capable source, may exceed the PD/BC1.2 negotiated value). On a stock kernel the driver still caps charge current at 1.98 A.'))
         ]);
 
         function drawLevel(historyStr, liveCap, liveCurrent) {
@@ -250,17 +253,17 @@ return view.extend({
                 }
             }
             if (!last) {
-                lastTitle.textContent = '暂无充电记录';
+                lastTitle.textContent = _('No charging record');
                 lastSub.textContent = '';
             } else if (last.ongoing) {
-                lastTitle.textContent = '正在充电至 ' + last.cap + '%';
-                lastSub.textContent = '现在';
+                lastTitle.textContent = _('Charging to %d%%').format(last.cap);
+                lastSub.textContent = _('Now');
             } else {
-                lastTitle.textContent = '上次充电至 ' + last.cap + '%';
-                lastSub.textContent = fmtTime((now - last.endT) / 3600) + '前';
+                lastTitle.textContent = _('Last charged to %d%%').format(last.cap);
+                lastSub.textContent = _('%s ago').format(fmtTime((now - last.endT) / 3600));
             }
             if (samples.length < 2) {
-                chart.appendChild(E('div', { style: 'text-align:center;padding-top:64px;color:var(--text-muted,var(--text-light,#777));font-size:.8rem' }, '正在采集电量数据…'));
+                chart.appendChild(E('div', { style: 'text-align:center;padding-top:64px;color:var(--text-muted,var(--text-light,#777));font-size:.8rem' }, _('Collecting battery data…')));
                 return;
             }
             var recent = samples.filter(function(s) { return s.t >= now - 86400 - 60 && s.t <= now + 60; });
@@ -294,13 +297,13 @@ return view.extend({
                 svg.appendChild(e);
             }
             function tickLabel(t, lastTick) {
-                if (lastTick) return '现在';
+                if (lastTick) return _('Now');
                 var d = new Date(t * 1000);
                 if (windowSec <= 7200) {
                     var mm = d.getMinutes();
                     return d.getHours() + ':' + (mm < 10 ? '0' : '') + mm;
                 }
-                return d.getHours() + '时';
+                return d.getHours() + ':00';
             }
             line(top); line((top + bottom) / 2); line(bottom);
             text(4, top + 4, '100%');
@@ -395,13 +398,13 @@ return view.extend({
                 var estH = x.current_now > 0 ? (design - remain) / curI : remain / curI;
                 if (x.current_now < 0) {
                     estH *= 1.1;              /* 10 % reserve on the discharge estimate */
-                    timeEl.title = '按近 2 分钟平均放电电流估算，含 10% 缓冲';
+                    timeEl.title = _('Estimated from the last 2 minutes of average discharge current, with a 10% reserve');
                 } else {
-                    timeEl.title = '按近 2 分钟平均充电电流估算';
+                    timeEl.title = _('Estimated from the last 2 minutes of average charge current');
                 }
                 est = fmtTime(estH);
             }
-            timeEl.textContent = '约 ' + est + (isNum(x.current_now) && x.current_now > 20000 ? ' 至充满' : ' 可用');
+            timeEl.textContent = (isNum(x.current_now) && x.current_now > 20000 ? _('About %s to full') : _('About %s available')).format(est);
             tTemp.textContent = isNum(x.temp) ? (x.temp / 10).toFixed(1) + ' °C' : '--';
             if (isNum(x.temp)) tTemp.style.color = tempColor(x.temp / 10);
             tVolt.textContent = isNum(x.voltage_now) ? (x.voltage_now / 1000000).toFixed(3) + ' V' : '--';
@@ -412,7 +415,7 @@ return view.extend({
             var dirColor = chargingNow ? 'var(--success,#2FBF71)' : dischargingNow ? 'var(--warning,#F2B544)' : '';
             tCur.style.color = dirColor; tPow.style.color = dirColor;
             statusEl.style.color = dirColor;
-            dHealth.textContent = (x.health || '--') + (isNum(x.charge_full_design) && x.charge_full_design > 0 ? '（设计容量 ' + (x.charge_full_design / 1000).toFixed(0) + ' mAh）' : '');
+            dHealth.textContent = (x.health || '--') + (isNum(x.charge_full_design) && x.charge_full_design > 0 ? ' ' + _('(design capacity %d mAh)').format(Math.round(x.charge_full_design / 1000)) : '');
             dCharger.textContent = (x.charger_charge_type || '--') + ' · ' + (x.charger_status || '--');
             dUsb.textContent = x.charger_usb_type || '--';
             var lim = '--';
@@ -421,10 +424,10 @@ return view.extend({
                 if (m) lim = (Number(m[0]) / 1000).toFixed(0) + ' mA';
             }
             dLimit.textContent = lim;
-            dGuard.textContent = x.base_guard_off ? '关闭/被接管' : '原生工作';
-            dTake.textContent = x.takeover ? '是' : '否';
-            dPd.textContent = x.pd_active ? ('已协商 PD ' + (x.pd_revision || '')) : '未启用';
-            dCap.textContent = (x.charger_constant_charge_current ? (Number(x.charger_constant_charge_current) / 1000).toFixed(2) + ' A' : '--') + '（内核 3A 模式：' + (x.kernel_3a === 'Y' ? '已启用' : '未启用') + '）';
+            dGuard.textContent = x.base_guard_off ? _('off / taken over') : _('native');
+            dTake.textContent = x.takeover ? _('Yes') : _('No');
+            dPd.textContent = x.pd_active ? _('PD negotiated %s').format(x.pd_revision || '') : _('not enabled');
+            dCap.textContent = (x.charger_constant_charge_current ? (Number(x.charger_constant_charge_current) / 1000).toFixed(2) + ' A' : '--') + ' ' + (x.kernel_3a === 'Y' ? _('(kernel 3A mode: enabled)') : _('(kernel 3A mode: disabled)'));
             if (hs.length >= 2) {
                 function series(fn) { return hs.map(fn); }
                 function range(a) { var mn = Math.min.apply(null, a), mx = Math.max.apply(null, a); return [mn, mx]; }
@@ -449,10 +452,10 @@ return view.extend({
 
         return E('div', { class: 'mud' }, [
             E('style', {}, CSS),
-            E('div', { class: 'mud-sec' }, [E('h3', {}, '电池'), hero, kpis]),
-            E('div', { class: 'mud-sec' }, [E('h3', {}, '充放电'), chartCard]),
-            E('div', { class: 'mud-sec' }, [E('h3', {}, '管理'), controls]),
-            E('div', { class: 'mud-sec' }, [E('h3', {}, '更多'), more])
+            E('div', { class: 'mud-sec' }, [E('h3', {}, _('Battery')), hero, kpis]),
+            E('div', { class: 'mud-sec' }, [E('h3', {}, _('Charge / discharge')), chartCard]),
+            E('div', { class: 'mud-sec' }, [E('h3', {}, _('Management')), controls]),
+            E('div', { class: 'mud-sec' }, [E('h3', {}, _('More')), more])
         ]);
     }
 });

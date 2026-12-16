@@ -12,6 +12,7 @@ rm -f /usr/libexec/mu300-battery /usr/libexec/rpcd/mu300battery \
   /usr/share/rpcd/acl.d/luci-app-mu300-battery.json \
   /www/luci-static/resources/view/mu300-battery/status.js \
   /www/luci-static/resources/view/status/include/06_mu300_battery.js \
+  /usr/lib/lua/luci/i18n/mu300battery.*.lmo \
   /run/mu300-battery/guard-taken /run/mu300-battery/we-off
 rm -rf /run/mu300-battery
 rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*.json

@@ -68,6 +68,16 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   (last 288 samples = 24 h, fallback `/run/mu300-battery/level-history`) for the day chart. The fast sparkline history
   is RAM-only; the level history survives plugin restarts and reboots.
 
+## Languages
+
+The page follows LuCI's selected language automatically; the plugin has no language switch. English is the source
+language, the message strings are LuCI `_()` ids, and the editable catalogs are `po/<lang>/mu300battery.po`.
+Turkish and Simplified Chinese are included (the languages of the MU300 image): `po/tr` and `po/zh_Hans`.
+Catalogs are compiled to `usr/lib/lua/luci/i18n/mu300battery.<code>.lmo` by `tools/build-i18n.sh` (which uses
+`tools/po2lmo.py`, the compiler from the MU300 project). Other LuCI languages fall back to English until a catalog is
+added. The menu title `MU300 battery` is translated from the same catalogs; shared Mu300 message ids keep the Mu300
+translations.
+
 ## Chart and live values
 
 - The battery page polls every 2 s; the numeric discharge current and power readouts are shown signed (negative = discharge).

@@ -23,7 +23,7 @@ function paint() {
     }
     var t = state.temp / 10;
     span.style.color = M.qCol(t >= 50 ? 'poor' : t >= 45 ? 'fair' : 'good');
-    var text = '电池 ' + t.toFixed(1) + '°C';
+    var text = _('Battery') + ' ' + t.toFixed(1) + '°C';
     if (span.textContent !== text) span.textContent = text;
 }
 
