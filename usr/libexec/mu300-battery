@@ -101,7 +101,7 @@ daemon() {
                     ''|*[!0-9-]*) want=Fast ;;
                     *) if [ "$temp" -ge "$lim" ]; then want=N/A
                        elif [ "$temp" -le "$res" ]; then want=Fast
-                       else [ "$(cat "$CH/charge_type" 2>/dev/null)" = N/A ] && want=N/A || want=Fast
+                       else [ -f "$RUN/we-off" ] && want=N/A || want=Fast
                        fi ;;
                 esac
             elif [ "$THERMAL" = 0 ] && [ "$RELEASE" != 1 ]; then

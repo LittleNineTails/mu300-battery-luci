@@ -35,6 +35,35 @@ charging temperature guard, and a battery parameters page.
   samples) for the sparklines, and capacity/current every 5 minutes into `/run/mu300-battery/level-history` (last
   288 samples = 24 h) for the day chart. Both are RAM-only and restart with the plugin's daemon (master switch on).
 
+## AirSIM kernel build integration (PD 3A and 3A charging)
+
+The U30 Air charging limit is a kernel matter; this plugin only exposes controls. The AirSIM kernel build
+(`airsim-mu300-6.18`, the same Image that reserves DSP memory for AirSIM audio) now carries two extra source
+patches:
+
+- `bq256xx_charger`: `u30air_3a` defaults to on, so the driver may charge at up to 3 A (and take a Type-C 3 A
+  source as 3 A), with the battery node's 3 A cap;
+- `ump9620-tcpc`: PD sink PDO raised to 3 A (5 V) so a PD charger is asked for 3 A instead of 2 A. The PD sink still
+  only requests 5 V; the board's `cm-charge-voltage-max` remains 6.5 V, so 20 V/9 V PDOs are not used.
+
+The AirSIM `u30air-6.18.67-audio-candidate` artifact also carries the patched `ump9620-tcpc.ko`, which has to be
+installed into `/lib/modules/6.18.67/` (the DSP kernel Image replaces only `Image`). Without that module the stock
+PD controller still asks for 2 A.
+
+The **USB PD** and **3A 输入** buttons here remain real controls and are the fallback for kernels without those
+patches or for sources that do not advertise 3 A: PD toggles `mu300-usb pd`; 3A 输入 forces the input-current limit
+to 3 A while the master switch is on and restores 2 A when it is off. With the patched kernel, leave 3A 输入 off
+unless you need to override a source/contract; the kernel requests 3 A itself.
+
+## Temperature handover
+
+With a custom threshold (anything other than 45 °C), thermal limit off, or release on, the plugin disables
+`mu300-power`'s charge guard (its `switch-failed` marker) and controls the charger's `charge_type` with its own
+hysteresis: stop at `LIMIT`, resume 5 °C below. The previous bug of inheriting `mu300-power`'s off state made a
+threshold of 47 °C still look stopped at 45 °C; the plugin now resumes whenever it did not stop charging itself.
+Turning the master switch off stops the plugin and hands the guard back to `mu300-power` (restoring its 45/40 °C
+control and 2 A input).
+
 ## How it coexists with mu300-power
 
 `mu300-power` has its own charge guard (battery > 45.0 °C pauses charging, < 40.0 °C resumes; plus `CHARGE_TO` and
