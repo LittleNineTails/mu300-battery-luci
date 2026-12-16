@@ -71,7 +71,7 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
 ## Chart and live values
 
 - The battery page polls every 2 s; the numeric discharge current and power readouts are shown signed (negative = discharge).
-- On narrow screens the KPI grid becomes 2×2 and the level chart shortens. The line chart auto-scales its Y axis (minimum 10 % span) to make narrow battery-level changes visible; the bar chart keeps 0–100 %. The history window shrinks to as little as 10 minutes when there is not much data.
+- On narrow screens the four KPI tiles are arranged 2×2 (desktop stays 4 across); the large charge/discharge chart is unchanged.
 - The level card has 柱状 / 曲线 buttons (bar chart groups samples, line chart draws 5-minute samples; both include the live sample).
 - Charging and discharging use different colors: green for charging, amber/orange for discharging current/power and blue battery fill when not charging/low percentages stay amber/red. The current and power KPI sparklines plot absolute magnitudes (no negative Y) and color each segment (and its area) by the sign of those samples; the color switches at the actual sign-change time while the magnitude line stays continuous. Only the numeric readouts keep the minus sign.
 - The chart history (`history`, `level-history`) is preserved across service restarts so the bar/line view can accumulate.
