@@ -17,23 +17,13 @@ var CSS = `
 .mbatt-now{font-size:.8rem;color:var(--text-muted,var(--text-light,#777));margin-top:3px}
 .mbatt-chart{height:128px;margin-top:4px}
 .mbatt-chart svg{overflow:visible}
-.mbatt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
-.mbatt-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid var(--hairline,var(--border,#ddd))}
-.mbatt-row:last-of-type{border-bottom:0}
-.mbatt-label{font-weight:650;font-size:.85rem}
-.mbatt-hint{font-size:.72rem;color:var(--text-muted,var(--text-light,#777));margin-top:3px;line-height:1.4}
-.mbatt-switch{appearance:none;-webkit-appearance:none;flex:0 0 auto;width:46px;height:26px;border-radius:99px;border:1px solid var(--hairline,var(--border,#ccc));background:var(--surface-sunken,rgba(127,127,127,.18));position:relative;cursor:pointer;transition:background .18s,border-color .18s;margin:0}
-.mbatt-switch::after{content:'';position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .18s}
-.mbatt-switch:checked{background:var(--brand,var(--primary,#2f7bf6));border-color:transparent}
-.mbatt-switch:checked::after{transform:translateX(20px)}
-.mbatt-num{width:84px;text-align:center}
-.mbatt-unit{font-size:.78rem;color:var(--text-muted,var(--text-light,#777))}
-.mbatt-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:12px}
 .mbatt-more{font-size:.78rem}
 .mbatt-more summary{cursor:pointer;color:var(--text-muted,var(--text-light,#777));font-weight:600}
 .mbatt-more table{width:100%;margin-top:6px;border-collapse:collapse}
 .mbatt-more td{padding:3px 0;vertical-align:top}
 .mbatt-more td:first-child{color:var(--text-muted,var(--text-light,#777));white-space:nowrap;padding-right:12px}
+.mbatt-threshold{display:flex;align-items:center;gap:8px;margin-top:10px}
+.mbatt-threshold input{width:88px;text-align:center}
 `;
 
 function isNum(x) { return typeof x === 'number' && isFinite(x); }
@@ -62,6 +52,7 @@ return view.extend({
         if (!s || s.error) return E('p', {}, '无法读取电池信息。');
         M.injectCss();
         var notify = function(m) { ui.addNotification(null, E('p', {}, m)); };
+        var cur = { master: !!s.master, show_temp: !!s.show_temp, thermal: !!s.thermal, release: !!s.release, limit: s.limit || 45 };
 
         var fill = E('span', { class: 'mbatt-fill' });
         var icon = E('span', { class: 'mbatt-icon' }, [
@@ -85,7 +76,7 @@ return view.extend({
         ]);
 
         var chart = E('div', { class: 'mbatt-chart' });
-        var chartCard = E('div', { class: 'mud-card', style: 'margin-top:10px' }, [
+        var chartCard = E('div', { class: 'mud-card' }, [
             E('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap' }, [
                 E('b', { style: 'font-size:.82rem' }, '充放电功率'),
                 E('span', { style: 'display:flex;gap:12px;font-size:.72rem;color:var(--text-muted,var(--text-light,#777))' }, [
@@ -97,53 +88,63 @@ return view.extend({
         ]);
 
         var dHealth = E('span'), dCharger = E('span'), dLimit = E('span'), dGuard = E('span'), dTake = E('span'), dUsb = E('span');
-        var drow = function(label, node) {
-            return E('tr', {}, [E('td', {}, label), E('td', {}, node)]);
-        };
-        var more = E('details', { class: 'mud-card mbatt-more', style: 'margin-top:10px' }, [
-            E('summary', {}, '更多信息'),
-            E('table', {}, [
-                drow('健康度', dHealth), drow('充电器', dCharger), drow('充电器类型', dUsb),
-                drow('输入限流', dLimit), drow('mu300-power 温控', dGuard), drow('插件接管', dTake)
+        var drow = function(label, node) { return E('tr', {}, [E('td', {}, label), E('td', {}, node)]); };
+        var more = E('div', { class: 'mud-card mbatt-more' }, [
+            E('details', {}, [
+                E('summary', {}, '更多信息'),
+                E('table', {}, [
+                    drow('健康度', dHealth), drow('充电器', dCharger), drow('充电器类型', dUsb),
+                    drow('输入限流', dLimit), drow('mu300-power 温控', dGuard), drow('插件接管', dTake)
+                ])
             ])
         ]);
 
-        var master = E('input', { class: 'mbatt-switch', type: 'checkbox', id: 'mb-master' }); master.checked = !!s.master;
-        var show = E('input', { class: 'mbatt-switch', type: 'checkbox', id: 'mb-show' }); show.checked = !!s.show_temp;
-        var thermal = E('input', { class: 'mbatt-switch', type: 'checkbox', id: 'mb-thermal' }); thermal.checked = !!s.thermal;
-        var release = E('input', { class: 'mbatt-switch', type: 'checkbox', id: 'mb-release' }); release.checked = !!s.release;
-        var limit = E('input', { class: 'mbatt-num', type: 'number', min: 20, max: 80, value: s.limit });
+        function makeBtn(key, label) {
+            var b = E('button', { class: 'mud-btn', type: 'button' }, label);
+            b.addEventListener('click', function() {
+                b.disabled = true;
+                var next = !cur[key];
+                callSet(
+                    key === 'master' ? (next ? 1 : 0) : (cur.master ? 1 : 0),
+                    key === 'show_temp' ? (next ? 1 : 0) : (cur.show_temp ? 1 : 0),
+                    key === 'thermal' ? (next ? 1 : 0) : (cur.thermal ? 1 : 0),
+                    Number(limit.value),
+                    key === 'release' ? (next ? 1 : 0) : (cur.release ? 1 : 0)
+                ).then(function(r) {
+                    if (!r || !r.ok) throw new Error((r && r.error) || '保存失败');
+                    cur[key] = next;
+                    b.classList.toggle('on', next);
+                    b.disabled = false;
+                }).catch(function(e) { notify(e.message); b.disabled = false; });
+            });
+            return b;
+        }
+        var masterBtn = makeBtn('master', '插件总开关');
+        var showBtn = makeBtn('show_temp', '显示电池温度');
+        var thermalBtn = makeBtn('thermal', '温控限充');
+        var releaseBtn = makeBtn('release', '解除温控限制');
+        var limit = E('input', { type: 'number', min: 20, max: 80, value: cur.limit });
+        var limitBtn = E('button', { class: 'mud-btn', type: 'button' }, '应用阈值');
+        limitBtn.addEventListener('click', function() {
+            limitBtn.disabled = true;
+            callSet(cur.master ? 1 : 0, cur.show_temp ? 1 : 0, cur.thermal ? 1 : 0, Number(limit.value), cur.release ? 1 : 0)
+                .then(function(r) {
+                    if (!r || !r.ok) throw new Error((r && r.error) || '保存失败');
+                    cur.limit = Number(limit.value);
+                    notify('阈值已应用。');
+                }).catch(function(e) { notify(e.message); })
+                .then(function() { limitBtn.disabled = false; });
+        });
 
-        var srow = function(box, title, hint) {
-            return E('div', { class: 'mbatt-row' }, [
-                E('div', { style: 'min-width:0' }, [E('div', { class: 'mbatt-label' }, title), E('div', { class: 'mbatt-hint' }, hint)]),
-                box
-            ]);
-        };
-        var settings = E('div', { class: 'mud-sec' }, [
-            E('h3', {}, '开关'),
-            E('div', { class: 'mud-card' }, [
-                srow(master, '启用电池管理插件', '关闭后恢复 mu300-power 原有的充电温控（45/40°C），首页也不再显示温度。'),
-                srow(show, '在设备详情页显示电池温度', '在首页顶部温度栏追加电池温度。'),
-                srow(thermal, '温控限充', '温度达到阈值时停止充电，降到阈值 5°C 以下恢复。默认阈值 45°C 时由 mu300-power 原生逻辑处理。'),
-                E('div', { class: 'mbatt-row' }, [
-                    E('div', {}, [E('div', { class: 'mbatt-label' }, '温控阈值'), E('div', { class: 'mbatt-hint' }, '20–80，默认 45')]),
-                    E('span', { style: 'display:flex;align-items:center;gap:6px' }, [limit, E('span', { class: 'mbatt-unit' }, '°C')])
-                ]),
-                srow(release, '解除温控限制充电', '强制充电，无视温度阈值；仅在插件启用时有效。'),
-                E('div', { class: 'mbatt-actions' }, [
-                    E('button', { class: 'mud-btn on', type: 'button', click: function() {
-                        var btn = this; btn.disabled = true;
-                        callSet(master.checked ? 1 : 0, show.checked ? 1 : 0, thermal.checked ? 1 : 0, Number(limit.value), release.checked ? 1 : 0)
-                            .then(function(r) {
-                                if (!r || !r.ok) throw new Error((r && r.error) || '保存失败');
-                                notify('设置已应用。');
-                                window.location.reload();
-                            })
-                            .catch(function(e) { notify(e.message); btn.disabled = false; });
-                    } }, '保存并应用')
-                ])
-            ])
+        var controls = E('div', { class: 'mud-card' }, [
+            E('div', { class: 'mud-ctl', style: 'grid-template-columns:repeat(auto-fit,minmax(140px,1fr))' }, [
+                masterBtn, showBtn, thermalBtn, releaseBtn
+            ]),
+            E('div', { class: 'mbatt-threshold' }, [
+                E('span', { style: 'font-size:.8rem;color:var(--text-muted,var(--text-light,#777))' }, '温控阈值'),
+                limit, E('span', { style: 'font-size:.78rem;color:var(--text-muted,var(--text-light,#777))' }, '°C（20–80，默认 45）'), limitBtn
+            ]),
+            E('div', { class: 'mud-note' }, '总开关关闭后恢复 mu300-power 原生温控（45/40°C）。默认为 45°C 时由原生逻辑处理；自定义阈值、关闭温控或解除限制时由本插件接管充电。')
         ]);
 
         function drawChart(history) {
@@ -179,6 +180,9 @@ return view.extend({
 
         function update(x) {
             if (!x || x.error) return;
+            cur.master = !!x.master; cur.show_temp = !!x.show_temp; cur.thermal = !!x.thermal; cur.release = !!x.release; cur.limit = x.limit;
+            var states = [masterBtn, showBtn, thermalBtn, releaseBtn];
+            [x.master, x.show_temp, x.thermal, x.release].forEach(function(v, i) { states[i].classList.toggle('on', !!v); });
             var cap = isNum(x.capacity) ? x.capacity : null;
             if (cap != null) {
                 capEl.textContent = cap + '%';
@@ -189,9 +193,9 @@ return view.extend({
             statusEl.textContent = statusText(x.status);
             var est = '--';
             if (isNum(x.charge_full_design) && x.charge_full_design > 0 && isNum(x.current_now) && Math.abs(x.current_now) > 20000) {
-                var design = x.charge_full_design, cur = Math.abs(x.current_now);
+                var design = x.charge_full_design, curI = Math.abs(x.current_now);
                 var remain = design * (isNum(x.capacity) ? x.capacity : 0) / 100;
-                est = fmtTime(x.current_now > 0 ? (design - remain) / cur : remain / cur);
+                est = fmtTime(x.current_now > 0 ? (design - remain) / curI : remain / curI);
             }
             timeEl.textContent = '约 ' + est + (isNum(x.current_now) && x.current_now > 20000 ? ' 至充满' : ' 可用');
             tTemp.textContent = isNum(x.temp) ? (x.temp / 10).toFixed(1) + ' °C' : '--';
@@ -214,13 +218,14 @@ return view.extend({
         }
 
         update(s);
-        setInterval(function() {
-            callStatus().then(function(x) { update(x); }).catch(function() {});
-        }, 5000);
+        setInterval(function() { callStatus().then(function(x) { update(x); }).catch(function() {}); }, 5000);
 
         return E('div', { class: 'mud' }, [
             E('style', {}, CSS),
-            hero, kpis, chartCard, settings, more
+            E('div', { class: 'mud-sec' }, [E('h3', {}, '电池'), hero, kpis]),
+            E('div', { class: 'mud-sec' }, [E('h3', {}, '充放电'), chartCard]),
+            E('div', { class: 'mud-sec' }, [E('h3', {}, '管理'), controls]),
+            E('div', { class: 'mud-sec' }, [E('h3', {}, '更多'), more])
         ]);
     }
 });
