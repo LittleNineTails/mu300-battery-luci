@@ -9,7 +9,7 @@ BAT=/sys/class/power_supply/sc27xx-fgu
 
 load() {
     . "$CONF" 2>/dev/null || true
-    MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}
+    MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}
 }
 
 charger() {
@@ -47,6 +47,10 @@ handback() {
 
 restore() {
     handback
+    if [ -f "$RUN/forced-3a" ]; then
+        CH=$(charger)
+        [ -n "$CH" ] && echo 2000000 > "$CH/input_current_limit" 2>/dev/null
+    fi
     rm -rf "$RUN"
 }
 
@@ -56,6 +60,16 @@ daemon() {
         load
         [ "$MASTER" = 1 ] || break
         CH=$(charger)
+        if [ -n "$CH" ]; then
+            if [ "$INPUT_3A" = 1 ]; then
+                if [ "$(cat "$CH/input_current_limit" 2>/dev/null)" != 3000000 ]; then
+                    echo 3000000 > "$CH/input_current_limit" 2>/dev/null && : > "$RUN/forced-3a"
+                fi
+            elif [ -f "$RUN/forced-3a" ]; then
+                echo 2000000 > "$CH/input_current_limit" 2>/dev/null
+                rm -f "$RUN/forced-3a"
+            fi
+        fi
         temp=$(cat "$BAT/temp" 2>/dev/null)
         volt=$(cat "$BAT/voltage_now" 2>/dev/null)
         curr=$(cat "$BAT/current_now" 2>/dev/null)

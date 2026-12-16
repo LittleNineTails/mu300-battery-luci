@@ -9,3 +9,7 @@ THERMAL=1
 LIMIT=45
 # Force charging even above the limit (解除温控限制充电)
 RELEASE=0
+# USB Power Delivery (experimental, mu300-usb pd on/off)
+PD=0
+# Force 3 A input current (needs a 3 A source; charge current stays capped at 1.98 A by the driver)
+INPUT_3A=0

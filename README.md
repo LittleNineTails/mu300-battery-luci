@@ -15,6 +15,13 @@ charging temperature guard, and a battery parameters page.
   is the default 45 the plugin leaves `mu300-power`'s native guard in charge; any other threshold makes the plugin
   take over the charger's `charge_type` itself.
 - **Release thermal limit (解除温控限制充电)**: forces charging regardless of the threshold while the plugin is on.
+- **USB PD (USB PD)**: experimental `mu300-usb pd on|off` switch. U30 Air's PD stack currently negotiates 5 V and
+  only requests 2 A; higher PDOs of a PD charger (including your 5 V/3 A, 9 V/3 A) are not requested.
+- **3A input (3A 输入)**: forces the charger's input-current limit to 3 A (needs master on and a source that can
+  supply it; this can exceed the PD/BC1.2 negotiated value, use with a capable charger). The driver still caps the
+  battery charge current at 1.98 A; kernel 3 A charging needs the boot parameter
+  `bq256xx_charger.u30air_3a=1` (read-only at runtime, shown as `内核 3A 模式`). Turning the master off restores 2 A
+  input if the plugin set 3 A.
 - **Metrics**: temperature (0.1 °C), voltage (µV), current (µA), power (computed), health, design capacity, charger
   `charge_type`, input current limit, and whether the plugin has taken over the guard. The page refreshes itself every
   5 s; a phone-style battery icon shows the level and an estimated time to full / to empty, and a charge/discharge
