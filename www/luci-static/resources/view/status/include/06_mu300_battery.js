@@ -21,7 +21,7 @@ function paint() {
         host.appendChild(span);
     }
     var t = state.temp / 10;
-    span.style.color = t >= 45 ? '#dc2626' : t >= 40 ? '#d97706' : '#16a34a';
+    span.style.color = t >= 50 ? '#dc2626' : t >= 45 ? '#d97706' : '#16a34a';
     var text = '电池 ' + t.toFixed(1) + '°C';
     if (span.textContent !== text) span.textContent = text;
 }
