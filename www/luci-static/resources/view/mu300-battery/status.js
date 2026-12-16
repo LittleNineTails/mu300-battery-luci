@@ -24,6 +24,8 @@ var CSS = `
 .mbatt-more td:first-child{color:var(--text-muted,var(--text-light,#777));white-space:nowrap;padding-right:12px}
 .mbatt-threshold{display:flex;align-items:center;gap:8px;margin-top:10px}
 .mbatt-threshold input{width:88px;text-align:center}
+.mud-kpis.mbatt-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:700px){.mud-kpis.mbatt-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 `;
 
 function isNum(x) { return typeof x === 'number' && isFinite(x); }
@@ -119,7 +121,7 @@ return view.extend({
         var spVolt = E('div', { class: 'c', id: 'mb-spark-volt' });
         var spCur = E('div', { class: 'c', id: 'mb-spark-cur' });
         var spPow = E('div', { class: 'c', id: 'mb-spark-pow' });
-        var kpis = E('div', { class: 'mud-kpis', style: 'margin-top:10px' }, [
+        var kpis = E('div', { class: 'mud-kpis mbatt-kpis', style: 'margin-top:10px' }, [
             E('div', { class: 'mud-kpi' }, [tTemp, E('span', {}, '电池温度'), spTemp]),
             E('div', { class: 'mud-kpi' }, [tVolt, E('span', {}, '电压'), spVolt]),
             E('div', { class: 'mud-kpi' }, [tCur, E('span', {}, '电流'), spCur]),
@@ -264,10 +266,28 @@ return view.extend({
             var recent = samples.filter(function(s) { return s.t >= now - 86400 - 60 && s.t <= now + 60; });
             if (recent.length < 2) recent = samples.slice(-2);
             var minT = Math.min.apply(null, recent.map(function(s) { return s.t; }));
-            var windowSec = Math.min(86400, Math.max(3600, now - minT + 300));
+            var windowSec = Math.min(86400, Math.max(600, now - minT + 300));
             var startT = now - windowSec;
+            var yLow = 0, yHigh = 100;
+            if (chartMode === 'line') {
+                var caps = recent.map(function(s) { return Math.max(0, Math.min(100, s.cap)); });
+                var lo = Math.min.apply(null, caps), hi = Math.max.apply(null, caps);
+                var pad = Math.max(1, Math.ceil((hi - lo) * 0.15));
+                yLow = Math.max(0, Math.floor(lo - pad));
+                yHigh = Math.min(100, Math.ceil(hi + pad));
+                if (yHigh - yLow < 10) {
+                    var grow = Math.ceil((10 - (yHigh - yLow)) / 2);
+                    yLow = Math.max(0, yLow - grow);
+                    yHigh = Math.min(100, yHigh + grow);
+                    if (yHigh - yLow < 10) {
+                        if (yLow === 0) yHigh = Math.min(100, 10);
+                        else if (yHigh === 100) yLow = Math.max(0, 90);
+                    }
+                }
+            }
             var W = Math.max(300, Math.floor(chart.clientWidth || 600));
-            var H = 172;
+            var H = W < 520 ? 140 : 172;
+            chart.style.height = H + 'px';
             var ns = 'http://www.w3.org/2000/svg';
             var svg = document.createElementNS(ns, 'svg');
             svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
@@ -301,7 +321,9 @@ return view.extend({
                 return d.getHours() + '时';
             }
             line(top); line((top + bottom) / 2); line(bottom);
-            text(4, top + 4, '100%'); text(4, (top + bottom) / 2 + 4, '50%'); text(4, bottom + 4, '0%');
+            text(4, top + 4, Math.round(yHigh) + '%');
+            text(4, (top + bottom) / 2 + 4, Math.round((yHigh + yLow) / 2) + '%');
+            text(4, bottom + 4, Math.round(yLow) + '%');
             [0, 1 / 3, 2 / 3, 1].forEach(function(f, idx) {
                 var t = startT + f * windowSec;
                 var lx = left + f * (right - left);
@@ -325,7 +347,7 @@ return view.extend({
                     var s = slots[key];
                     var cap = Math.max(0, Math.min(100, s.cap));
                     var x = left + Number(key) * slotW + (slotW - bw) / 2;
-                    var y = bottom - cap / 100 * (bottom - top);
+                    var y = bottom - (cap - yLow) / (yHigh - yLow) * (bottom - top);
                     var rect = document.createElementNS(ns, 'rect');
                     rect.setAttribute('x', x.toFixed(1)); rect.setAttribute('y', y.toFixed(1));
                     rect.setAttribute('width', bw.toFixed(1)); rect.setAttribute('height', Math.max(1, bottom - y).toFixed(1));
@@ -337,7 +359,7 @@ return view.extend({
                 var pts = recent.slice().sort(function(a, b) { return a.t - b.t; });
                 if (pts.length >= 2) {
                     function px(s) { return left + Math.max(0, Math.min(1, (s.t - startT) / windowSec)) * (right - left); }
-                    function py(s) { return bottom - Math.max(0, Math.min(100, s.cap)) / 100 * (bottom - top); }
+                    function py(s) { return bottom - (Math.max(yLow, Math.min(yHigh, s.cap)) - yLow) / (yHigh - yLow) * (bottom - top); }
                     var area = '';
                     pts.forEach(function(s, j) { area += (j ? 'L' : 'M') + px(s).toFixed(1) + ' ' + py(s).toFixed(1); });
                     area += 'L' + px(pts[pts.length - 1]).toFixed(1) + ' ' + bottom + 'L' + px(pts[0]).toFixed(1) + ' ' + bottom + 'Z';
