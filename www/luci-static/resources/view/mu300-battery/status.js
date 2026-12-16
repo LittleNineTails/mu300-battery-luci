@@ -156,7 +156,7 @@ return view.extend({
             E('div', { class: 'mud-note' }, 'USB PD：实验功能（mu300-usb pd），仅协商 5V/2A。3A 输入：强制输入限流 3A（需总开关开启、3A 电源，可能超过 PD/BC1.2 协商值）；驱动充电电流仍上限 1.98A，内核 3A 充电需启动参数 bq256xx_charger.u30air_3a=1。')
         ]);
 
-        function drawLevel(historyStr) {
+        function drawLevel(historyStr, liveCap, liveCurrent) {
             while (chart.firstChild) chart.removeChild(chart.firstChild);
             var samples = [];
             if (historyStr) {
@@ -166,6 +166,7 @@ return view.extend({
                     if (p.length >= 3) samples.push({ t: Number(p[0]), cap: Number(p[1]), i: Number(p[2]) });
                 });
             }
+            if (isNum(liveCap)) samples.push({ t: Date.now() / 1000, cap: liveCap, i: isNum(liveCurrent) ? liveCurrent : 0 });
             var now = Date.now() / 1000;
             var endH = Math.floor(now / 3600), firstH = endH - 23;
             var slots = {}, n = 0;
@@ -307,11 +308,11 @@ return view.extend({
                 var maxP = Math.max(0.1, Math.max.apply(null, aP.map(Math.abs)));
                 M.spark(spPow, aP, -maxP, maxP, aP.length);
             }
-            drawLevel(x.level_history);
+            drawLevel(x.level_history, x.capacity, x.current_now);
         }
 
         update(s);
-        setInterval(function() { callStatus().then(function(x) { update(x); }).catch(function() {}); }, 5000);
+        setInterval(function() { callStatus().then(function(x) { update(x); }).catch(function() {}); }, 2000);
 
         return E('div', { class: 'mud' }, [
             E('style', {}, CSS),

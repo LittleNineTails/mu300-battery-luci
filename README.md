@@ -24,7 +24,7 @@ charging temperature guard, and a battery parameters page.
   input if the plugin set 3 A.
 - **Metrics**: temperature (0.1 °C), voltage (µV), current (µA), power (computed), health, design capacity, charger
   `charge_type`, input current limit, and whether the plugin has taken over the guard. The page refreshes itself every
-  5 s; a phone-style battery icon shows the level and an estimated time to full / to empty, and a charge/discharge
+  2 s; a phone-style battery icon shows the level and an estimated time to full / to empty, and a charge/discharge
   power chart (green = charging, orange = discharging) is drawn from the last samples.
 - The dashboard temperature is appended to the top temperature row (`#mud-temps`, as `电池 43.5°C`).
 - The four KPI tiles (temperature/voltage/current/power) carry small sparklines drawn with mu300's own
