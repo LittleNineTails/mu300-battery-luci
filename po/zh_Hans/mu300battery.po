@@ -150,8 +150,8 @@ msgstr "阈值已应用。"
 msgid "USB PD"
 msgstr "USB PD"
 
-msgid "USB PD calls mu300-usb pd. With the AirSIM kernel (PD 3A and 3A charging) this 3A input switch is usually not needed; it is a backup that forces a 3 A input-current limit (master on, capable source, may exceed the PD/BC1.2 negotiated value). On a stock kernel the driver still caps charge current at 1.98 A."
-msgstr "USB PD：调用 mu300-usb pd。AirSIM 新内核已含 PD 3A 与 3A 充电时，通常不需要打开 3A 输入；本开关是强制输入限流 3A 的备份（需总开关开启、3A 电源，可能超过 PD/BC1.2 协商值）。原生内核下驱动充电电流仍上限 1.98A。"
+msgid "USB PD calls mu300-usb pd. With a kernel carrying the PD 3A and 3A-charging patches this 3A input switch is usually not needed; it is a backup that forces a 3 A input-current limit (master on, capable source, may exceed the PD/BC1.2 negotiated value). On a stock kernel the driver still caps charge current at 1.98 A."
+msgstr "USB PD：调用 mu300-usb pd。内核已含 PD 3A 与 3A 充电补丁时，通常不需要打开 3A 输入；本开关是强制输入限流 3A 的备份（需总开关开启、3A 电源，可能超过 PD/BC1.2 协商值）。原生内核下驱动充电电流仍上限 1.98A。"
 
 msgid "Unable to read battery information."
 msgstr "无法读取电池信息。"
@@ -189,3 +189,6 @@ msgstr "关闭/被接管"
 msgid "°C (20–80, default 45)"
 msgstr "°C（20–80，默认 45）"
 
+
+msgid "Manage MU300 battery"
+msgstr "管理 MU300 电池"

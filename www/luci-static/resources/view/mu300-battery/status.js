@@ -223,7 +223,7 @@ return view.extend({
                 limit, E('span', { style: 'font-size:.78rem;color:var(--text-muted,var(--text-light,#777))' }, _('°C (20–80, default 45)')), limitBtn
             ]),
             E('div', { class: 'mud-note' }, _('With the master switch off, the native mu300-power guard (45/40 °C) and the 2 A input limit are restored. At the default 45 °C the native guard is used; any other threshold, thermal off or release lets this plugin take over charging.')),
-            E('div', { class: 'mud-note' }, _('USB PD calls mu300-usb pd. With the AirSIM kernel (PD 3A and 3A charging) this 3A input switch is usually not needed; it is a backup that forces a 3 A input-current limit (master on, capable source, may exceed the PD/BC1.2 negotiated value). On a stock kernel the driver still caps charge current at 1.98 A.'))
+            E('div', { class: 'mud-note' }, _('USB PD calls mu300-usb pd. With a kernel carrying the PD 3A and 3A-charging patches this 3A input switch is usually not needed; it is a backup that forces a 3 A input-current limit (master on, capable source, may exceed the PD/BC1.2 negotiated value). On a stock kernel the driver still caps charge current at 1.98 A.'))
         ]);
 
         function drawLevel(historyStr, liveCap, liveCurrent) {

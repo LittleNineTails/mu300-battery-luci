@@ -104,6 +104,10 @@ The AirSIM `u30air-6.18.67-audio-candidate` artifact also carries the patched `u
 installed into `/lib/modules/6.18.67/` (the DSP kernel Image replaces only `Image`). Without that module the stock
 PD controller still asks for 2 A.
 
+The standalone battery app and the two kernel patches have been proposed to the MU300 project as
+[dikeckaan/mu300-linux#584](https://github.com/dikeckaan/mu300-linux/pull/584); the maintainer's decision is still
+pending.
+
 The **USB PD** and **3A 输入** buttons here remain real controls and are the fallback for kernels without those
 patches or for sources that do not advertise 3 A: PD toggles `mu300-usb pd`; 3A 输入 forces the input-current limit
 to 3 A while the master switch is on and restores 2 A when it is off. With the patched kernel, leave 3A 输入 off

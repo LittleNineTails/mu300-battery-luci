@@ -150,8 +150,8 @@ msgstr "Eşik uygulandı."
 msgid "USB PD"
 msgstr "USB PD"
 
-msgid "USB PD calls mu300-usb pd. With the AirSIM kernel (PD 3A and 3A charging) this 3A input switch is usually not needed; it is a backup that forces a 3 A input-current limit (master on, capable source, may exceed the PD/BC1.2 negotiated value). On a stock kernel the driver still caps charge current at 1.98 A."
-msgstr "USB PD, mu300-usb pd komutunu çağırır. AirSIM çekirdeği (PD 3A ve 3A şarj) ile bu 3A giriş anahtarına genellikle gerek yoktur; bu, 3 A giriş akımı sınırını zorlayan bir yedektir (ana anahtar açık, yetenekli kaynak, PD/BC1.2 üzerinde anlaşılan değeri aşabilir). Stok bir çekirdekte sürücü şarj akımını hâlâ 1,98 A ile sınırlar."
+msgid "USB PD calls mu300-usb pd. With a kernel carrying the PD 3A and 3A-charging patches this 3A input switch is usually not needed; it is a backup that forces a 3 A input-current limit (master on, capable source, may exceed the PD/BC1.2 negotiated value). On a stock kernel the driver still caps charge current at 1.98 A."
+msgstr "USB PD, mu300-usb pd komutunu çağırır. PD 3A ve 3A şarj yamalarını içeren bir çekirdekte bu 3A giriş anahtarına genellikle gerek yoktur; bu, 3 A giriş akımı sınırını zorlayan bir yedektir (ana anahtar açık, yetenekli kaynak, PD/BC1.2 üzerinde anlaşılan değeri aşabilir). Stok bir çekirdekte sürücü şarj akımını hâlâ 1,98 A ile sınırlar."
 
 msgid "Unable to read battery information."
 msgstr "Pil bilgileri okunamıyor."
@@ -189,3 +189,6 @@ msgstr "kapalı / devralındı"
 msgid "°C (20–80, default 45)"
 msgstr "°C (20–80, varsayılan 45)"
 
+
+msgid "Manage MU300 battery"
+msgstr "MU300 bataryasını yönet"
