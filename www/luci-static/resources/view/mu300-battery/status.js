@@ -57,7 +57,6 @@ function sparkSignedMagnitude(el, arr, eps) {
             h - Math.max(0, Math.min(1, Math.abs(arr[i]) / peak)) * (h - 3) - 1.5]);
     }
     var POS = 'var(--success,#2FBF71)', NEG = 'var(--warning,#F2B544)', IDLE = 'var(--text-muted,var(--text-light,#777))';
-    var yZero = h - 1.5;
     function color(v) { return v > 0 ? POS : v < 0 ? NEG : IDLE; }
     var groups = [];
     function add(x1, y1, x2, y2, c) {
@@ -75,8 +74,9 @@ function sparkSignedMagnitude(el, arr, eps) {
         var idle = Math.abs(v1) <= eps && Math.abs(v2) <= eps;
         if (!idle && ((v1 > 0 && v2 < 0) || (v1 < 0 && v2 > 0))) {
             var x0 = p1[0] + (0 - v1) / (v2 - v1) * (p2[0] - p1[0]);
-            if (Math.abs(x0 - p1[0]) > 0.01) add(p1[0], p1[1], x0, yZero, color(v1));
-            if (Math.abs(p2[0] - x0) > 0.01) add(x0, yZero, p2[0], p2[1], color(v2));
+            var y0 = p1[1] + (p2[1] - p1[1]) * (x0 - p1[0]) / (p2[0] - p1[0]);
+            if (Math.abs(x0 - p1[0]) > 0.01) add(p1[0], p1[1], x0, y0, color(v1));
+            if (Math.abs(p2[0] - x0) > 0.01) add(x0, y0, p2[0], p2[1], color(v2));
         } else {
             add(p1[0], p1[1], p2[0], p2[1], idle ? IDLE : color(v1 + v2));
         }
