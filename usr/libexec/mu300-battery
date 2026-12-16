@@ -51,7 +51,8 @@ restore() {
         CH=$(charger)
         [ -n "$CH" ] && echo 2000000 > "$CH/input_current_limit" 2>/dev/null
     fi
-    rm -rf "$RUN"
+    rm -f "$RUN/we-off" "$RUN/guard-taken" "$RUN/guard-existed"
+    rm -f "$RUN/forced-3a"
 }
 
 daemon() {

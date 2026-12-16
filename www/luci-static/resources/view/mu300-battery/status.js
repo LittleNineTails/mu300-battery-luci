@@ -15,7 +15,7 @@ var CSS = `
 .mbatt-nub{width:5px;height:14px;border-radius:0 3px 3px 0;background:currentColor}
 .mbatt-cap{font-size:42px;font-weight:750;line-height:1;font-variant-numeric:tabular-nums}
 .mbatt-now{font-size:.8rem;color:var(--text-muted,var(--text-light,#777));margin-top:3px}
-.mbatt-chart{height:128px;margin-top:4px}
+.mbatt-chart{height:172px;margin-top:6px}
 .mbatt-chart svg{overflow:visible}
 .mbatt-more{font-size:.78rem}
 .mbatt-more summary{cursor:pointer;color:var(--text-muted,var(--text-light,#777));font-weight:600}
@@ -81,13 +81,31 @@ return view.extend({
 
         var lastTitle = E('b', { id: 'mb-last-title', style: 'font-size:1.05rem' }, '电量');
         var lastSub = E('span', { id: 'mb-last-sub', style: 'font-size:.75rem;color:var(--text-muted,var(--text-light,#777))' });
+        var chartMode = 'line';
+        try { var savedMode = localStorage.getItem('mu300-battery-chart'); if (savedMode === 'bar' || savedMode === 'line') chartMode = savedMode; } catch (e) {}
+        var lastLevel = {};
+        var modeBar = E('button', { class: 'mud-btn' + (chartMode === 'bar' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, '柱状');
+        var modeLine = E('button', { class: 'mud-btn' + (chartMode === 'line' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, '曲线');
+        function redrawLevel() { if (lastLevel.history !== undefined) drawLevel(lastLevel.history, lastLevel.cap, lastLevel.current); }
+        function setChartMode(m) {
+            chartMode = m;
+            try { localStorage.setItem('mu300-battery-chart', m); } catch (e) {}
+            modeBar.classList.toggle('on', m === 'bar');
+            modeLine.classList.toggle('on', m === 'line');
+            redrawLevel();
+        }
+        modeBar.addEventListener('click', function() { setChartMode('bar'); });
+        modeLine.addEventListener('click', function() { setChartMode('line'); });
         var chart = E('div', { class: 'mbatt-chart' });
         var chartCard = E('div', { class: 'mud-card' }, [
             E('div', { style: 'display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap' }, [
                 E('div', {}, [lastTitle, E('div', { style: 'margin-top:3px' }, [lastSub])]),
-                E('span', { style: 'display:flex;align-items:center;gap:6px;font-size:.72rem;color:var(--text-muted,var(--text-light,#777))' }, [
-                    E('span', { style: 'display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--success,#2FBF71)' }),
-                    '充电时段'
+                E('div', { style: 'display:flex;align-items:center;gap:7px;flex-wrap:wrap' }, [
+                    modeBar, modeLine,
+                    E('span', { style: 'display:flex;align-items:center;gap:5px;font-size:.72rem;color:var(--text-muted,var(--text-light,#777));margin-left:2px' }, [
+                        E('span', { style: 'display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--success,#2FBF71)' }),
+                        '充电时段'
+                    ])
                 ])
             ]),
             chart
@@ -153,31 +171,24 @@ return view.extend({
                 limit, E('span', { style: 'font-size:.78rem;color:var(--text-muted,var(--text-light,#777))' }, '°C（20–80，默认 45）'), limitBtn
             ]),
             E('div', { class: 'mud-note' }, '总开关关闭后恢复 mu300-power 原生温控（45/40°C）并恢复 2A 输入。默认为 45°C 时由原生逻辑处理；自定义阈值、关闭温控或解除限制时由本插件接管充电。'),
-            E('div', { class: 'mud-note' }, 'USB PD：实验功能（mu300-usb pd），仅协商 5V/2A。3A 输入：强制输入限流 3A（需总开关开启、3A 电源，可能超过 PD/BC1.2 协商值）；驱动充电电流仍上限 1.98A，内核 3A 充电需启动参数 bq256xx_charger.u30air_3a=1。')
+            E('div', { class: 'mud-note' }, 'USB PD：调用 mu300-usb pd。AirSIM 新内核已含 PD 3A 与 3A 充电时，通常不需要打开 3A 输入；本开关是强制输入限流 3A 的备份（需总开关开启、3A 电源，可能超过 PD/BC1.2 协商值）。原生内核下驱动充电电流仍上限 1.98A。')
         ]);
 
         function drawLevel(historyStr, liveCap, liveCurrent) {
+            lastLevel = { history: historyStr, cap: liveCap, current: liveCurrent };
             while (chart.firstChild) chart.removeChild(chart.firstChild);
             var samples = [];
             if (historyStr) {
                 historyStr.split(';').forEach(function(l) {
                     if (!l) return;
                     var p = l.trim().split(/\s+/);
-                    if (p.length >= 3) samples.push({ t: Number(p[0]), cap: Number(p[1]), i: Number(p[2]) });
+                    if (p.length >= 3 && isNum(Number(p[0])) && isNum(Number(p[1])) && isNum(Number(p[2]))) {
+                        samples.push({ t: Number(p[0]), cap: Number(p[1]), i: Number(p[2]) });
+                    }
                 });
             }
             if (isNum(liveCap)) samples.push({ t: Date.now() / 1000, cap: liveCap, i: isNum(liveCurrent) ? liveCurrent : 0 });
             var now = Date.now() / 1000;
-            var endH = Math.floor(now / 3600), firstH = endH - 23;
-            var slots = {}, n = 0;
-            samples.forEach(function(s) {
-                var h = Math.floor(s.t / 3600);
-                if (h < firstH || h > endH) return;
-                var b = slots[h] || (slots[h] = { cap: s.cap, chg: false });
-                b.cap = s.cap;
-                if (s.i > 20000) b.chg = true;
-                n++;
-            });
             var last = null;
             for (var i = samples.length - 1; i >= 0; i--) {
                 if (samples[i].i > 20000) {
@@ -199,16 +210,23 @@ return view.extend({
                 lastTitle.textContent = '上次充电至 ' + last.cap + '%';
                 lastSub.textContent = fmtTime((now - last.endT) / 3600) + '前';
             }
-            if (n < 2) {
-                chart.appendChild(E('div', { style: 'text-align:center;padding-top:44px;color:var(--text-muted,var(--text-light,#777));font-size:.78rem' }, '正在采集电量数据…'));
+            if (samples.length < 2) {
+                chart.appendChild(E('div', { style: 'text-align:center;padding-top:64px;color:var(--text-muted,var(--text-light,#777));font-size:.8rem' }, '正在采集电量数据…'));
                 return;
             }
+            var recent = samples.filter(function(s) { return s.t >= now - 86400 - 60 && s.t <= now + 60; });
+            if (recent.length < 2) recent = samples.slice(-2);
+            var minT = Math.min.apply(null, recent.map(function(s) { return s.t; }));
+            var windowSec = Math.min(86400, Math.max(3600, now - minT + 300));
+            var startT = now - windowSec;
+            var W = Math.max(300, Math.floor(chart.clientWidth || 600));
+            var H = 172;
             var ns = 'http://www.w3.org/2000/svg';
             var svg = document.createElementNS(ns, 'svg');
-            svg.setAttribute('viewBox', '0 0 340 150');
-            svg.setAttribute('preserveAspectRatio', 'none');
-            svg.style.width = '100%'; svg.style.height = '100%';
-            var left = 34, right = 336, top = 8, bottom = 118;
+            svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+            svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+            svg.style.width = '100%'; svg.style.height = H + 'px'; svg.style.display = 'block';
+            var left = 46, right = W - 12, top = 14, bottom = H - 34;
             function line(y) {
                 var e = document.createElementNS(ns, 'line');
                 e.setAttribute('x1', left); e.setAttribute('x2', right);
@@ -218,34 +236,79 @@ return view.extend({
             }
             function text(x, y, t, anchor) {
                 var e = document.createElementNS(ns, 'text');
-                e.setAttribute('x', x); e.setAttribute('y', y); e.setAttribute('font-size', 9);
+                e.setAttribute('x', x); e.setAttribute('y', y);
+                e.setAttribute('font-size', 12);
                 e.setAttribute('text-anchor', anchor || 'start');
                 e.style.fill = 'var(--text-muted, var(--text-light, #777))';
+                e.style.fontFamily = 'inherit';
                 e.textContent = t;
                 svg.appendChild(e);
             }
-            line(top); line((top + bottom) / 2); line(bottom);
-            text(2, top + 3, '100%'); text(2, (top + bottom) / 2 + 3, '50%'); text(2, bottom + 3, '0%');
-            var slotW = (right - left) / 24;
-            for (var h = firstH; h <= endH; h++) {
-                var s = slots[h];
-                if (!s) continue;
-                var x = left + (h - firstH) * slotW + slotW * 0.19;
-                var bw = slotW * 0.62;
-                var cap = Math.max(0, Math.min(100, s.cap));
-                var y = bottom - cap / 100 * (bottom - top);
-                var rect = document.createElementNS(ns, 'rect');
-                rect.setAttribute('x', x.toFixed(1)); rect.setAttribute('y', y.toFixed(1));
-                rect.setAttribute('width', bw.toFixed(1)); rect.setAttribute('height', (bottom - y).toFixed(1));
-                rect.setAttribute('rx', 2);
-                rect.style.fill = s.chg ? 'var(--success,#2FBF71)' : 'var(--brand,var(--primary,#2f7bf6))';
-                svg.appendChild(rect);
+            function tickLabel(t, lastTick) {
+                if (lastTick) return '现在';
+                var d = new Date(t * 1000);
+                if (windowSec <= 7200) {
+                    var mm = d.getMinutes();
+                    return d.getHours() + ':' + (mm < 10 ? '0' : '') + mm;
+                }
+                return d.getHours() + '时';
             }
-            [0, 6, 12, 18, 23].forEach(function(idx) {
-                var h = firstH + idx;
-                var label = idx === 23 ? '现在' : ((new Date(h * 3600 * 1000).getHours()) + '时');
-                text(left + idx * slotW + slotW / 2, bottom + 14, label, 'middle');
+            line(top); line((top + bottom) / 2); line(bottom);
+            text(4, top + 4, '100%'); text(4, (top + bottom) / 2 + 4, '50%'); text(4, bottom + 4, '0%');
+            [0, 1 / 3, 2 / 3, 1].forEach(function(f, idx) {
+                var t = startT + f * windowSec;
+                var lx = left + f * (right - left);
+                text(lx, bottom + 21, tickLabel(t, idx === 3), 'middle');
             });
+            if (chartMode === 'bar') {
+                var bucketSec = windowSec <= 7200 ? 300 : windowSec <= 43200 ? 1800 : 3600;
+                var bucketCount = Math.max(1, Math.ceil(windowSec / bucketSec));
+                var slots = {};
+                recent.forEach(function(s) {
+                    var idx = Math.floor((s.t - startT) / bucketSec);
+                    if (idx < 0) idx = 0;
+                    if (idx >= bucketCount) idx = bucketCount - 1;
+                    var b = slots[idx] || (slots[idx] = { cap: s.cap, chg: false });
+                    b.cap = s.cap;
+                    if (s.i > 20000) b.chg = true;
+                });
+                var slotW = (right - left) / bucketCount;
+                var bw = Math.max(2, slotW * 0.62);
+                Object.keys(slots).forEach(function(key) {
+                    var s = slots[key];
+                    var cap = Math.max(0, Math.min(100, s.cap));
+                    var x = left + Number(key) * slotW + (slotW - bw) / 2;
+                    var y = bottom - cap / 100 * (bottom - top);
+                    var rect = document.createElementNS(ns, 'rect');
+                    rect.setAttribute('x', x.toFixed(1)); rect.setAttribute('y', y.toFixed(1));
+                    rect.setAttribute('width', bw.toFixed(1)); rect.setAttribute('height', Math.max(1, bottom - y).toFixed(1));
+                    rect.setAttribute('rx', 2.5);
+                    rect.style.fill = s.chg ? 'var(--success,#2FBF71)' : 'var(--brand,var(--primary,#2f7bf6))';
+                    svg.appendChild(rect);
+                });
+            } else {
+                var pts = recent.slice().sort(function(a, b) { return a.t - b.t; });
+                if (pts.length >= 2) {
+                    function px(s) { return left + Math.max(0, Math.min(1, (s.t - startT) / windowSec)) * (right - left); }
+                    function py(s) { return bottom - Math.max(0, Math.min(100, s.cap)) / 100 * (bottom - top); }
+                    var area = '';
+                    pts.forEach(function(s, j) { area += (j ? 'L' : 'M') + px(s).toFixed(1) + ' ' + py(s).toFixed(1); });
+                    area += 'L' + px(pts[pts.length - 1]).toFixed(1) + ' ' + bottom + 'L' + px(pts[0]).toFixed(1) + ' ' + bottom + 'Z';
+                    var ap = document.createElementNS(ns, 'path');
+                    ap.setAttribute('d', area);
+                    ap.style.fill = 'var(--brand,var(--primary,#2f7bf6))';
+                    ap.style.fillOpacity = '0.10';
+                    svg.appendChild(ap);
+                    for (var j = 1; j < pts.length; j++) {
+                        var seg = document.createElementNS(ns, 'path');
+                        seg.setAttribute('d', 'M' + px(pts[j - 1]).toFixed(1) + ' ' + py(pts[j - 1]).toFixed(1) + 'L' + px(pts[j]).toFixed(1) + ' ' + py(pts[j]).toFixed(1));
+                        seg.style.fill = 'none';
+                        seg.style.strokeWidth = '2.2';
+                        seg.style.stroke = (pts[j].i > 20000 || pts[j - 1].i > 20000) ? 'var(--success,#2FBF71)' : 'var(--brand,var(--primary,#2f7bf6))';
+                        svg.appendChild(seg);
+                    }
+                }
+            }
             chart.appendChild(svg);
         }
 
@@ -259,7 +322,7 @@ return view.extend({
                 capEl.textContent = cap + '%';
                 fill.style.width = Math.max(0, Math.min(100, cap)) + '%';
                 var charging = isNum(x.current_now) && x.current_now > 20000;
-                fill.style.background = charging ? 'var(--success,#2FBF71)' : cap <= 15 ? 'var(--danger,#E25555)' : cap <= 30 ? 'var(--warning,#F2B544)' : 'var(--success,#2FBF71)';
+                fill.style.background = charging ? 'var(--success,#2FBF71)' : cap <= 15 ? 'var(--danger,#E25555)' : cap <= 30 ? 'var(--warning,#F2B544)' : 'var(--brand,var(--primary,#2f7bf6))';
             }
             statusEl.textContent = statusText(x.status);
             var est = '--';
@@ -273,7 +336,12 @@ return view.extend({
             if (isNum(x.temp)) tTemp.style.color = tempColor(x.temp / 10);
             tVolt.textContent = isNum(x.voltage_now) ? (x.voltage_now / 1000000).toFixed(3) + ' V' : '--';
             tCur.textContent = isNum(x.current_now) ? (x.current_now / 1000).toFixed(0) + ' mA' : '--';
-            tPow.textContent = (isNum(x.voltage_now) && isNum(x.current_now)) ? Math.abs(x.voltage_now * x.current_now / 1000000000000).toFixed(2) + ' W' : '--';
+            var chargingNow = isNum(x.current_now) && x.current_now > 20000;
+            var dischargingNow = isNum(x.current_now) && x.current_now < -20000;
+            tPow.textContent = (isNum(x.voltage_now) && isNum(x.current_now)) ? (x.voltage_now * x.current_now / 1000000000000).toFixed(2) + ' W' : '--';
+            var dirColor = chargingNow ? 'var(--success,#2FBF71)' : dischargingNow ? 'var(--warning,#F2B544)' : '';
+            tCur.style.color = dirColor; tPow.style.color = dirColor;
+            statusEl.style.color = dirColor;
             dHealth.textContent = (x.health || '--') + (isNum(x.charge_full_design) && x.charge_full_design > 0 ? '（设计容量 ' + (x.charge_full_design / 1000).toFixed(0) + ' mAh）' : '');
             dCharger.textContent = (x.charger_charge_type || '--') + ' · ' + (x.charger_status || '--');
             dUsb.textContent = x.charger_usb_type || '--';
@@ -298,9 +366,9 @@ return view.extend({
                 var rT = range(aT), rV = range(aV);
                 spTemp.style.color = tempColor(isNum(x.temp) ? x.temp / 10 : 45);
                 spVolt.style.color = 'var(--info,#0ea5e9)';
-                spCur.style.color = 'var(--brand,var(--primary,#2f7bf6))';
-                var chargingNow = isNum(x.current_now) && x.current_now > 20000;
-                spPow.style.color = chargingNow ? 'var(--success,#2FBF71)' : 'var(--warning,#F2B544)';
+                var curColor = chargingNow ? 'var(--success,#2FBF71)' : dischargingNow ? 'var(--warning,#F2B544)' : 'var(--text-muted,var(--text-light,#777))';
+                spCur.style.color = curColor;
+                spPow.style.color = curColor;
                 M.spark(spTemp, aT, rT[0] - 0.3, rT[1] + 0.3, aT.length);
                 M.spark(spVolt, aV, rV[0] - 0.01, rV[1] + 0.01, aV.length);
                 var maxI = Math.max(1, Math.max.apply(null, aI.map(Math.abs)));
@@ -312,6 +380,7 @@ return view.extend({
         }
 
         update(s);
+        setTimeout(redrawLevel, 0);
         setInterval(function() { callStatus().then(function(x) { update(x); }).catch(function() {}); }, 2000);
 
         return E('div', { class: 'mud' }, [

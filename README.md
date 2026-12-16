@@ -35,6 +35,13 @@ charging temperature guard, and a battery parameters page.
   samples) for the sparklines, and capacity/current every 5 minutes into `/run/mu300-battery/level-history` (last
   288 samples = 24 h) for the day chart. Both are RAM-only and restart with the plugin's daemon (master switch on).
 
+## Chart and live values
+
+- The battery page polls every 2 s; discharge current and power are shown signed (negative = discharge).
+- The level card has 柱状 / 曲线 buttons (bar chart groups samples, line chart draws 5-minute samples; both include the live sample).
+- Charging and discharging use different colors: green for charging, amber/orange for discharging current/power and blue battery fill when not charging/low percentages stay amber/red. The chart history (`history`, `level-history`) is preserved across service restarts so the bar/line view can accumulate.
+- The SVG is drawn at the measured pixel width and uses 12 px labels, avoiding the old viewBox stretching that made fonts look wrong.
+
 ## AirSIM kernel build integration (PD 3A and 3A charging)
 
 The U30 Air charging limit is a kernel matter; this plugin only exposes controls. The AirSIM kernel build
