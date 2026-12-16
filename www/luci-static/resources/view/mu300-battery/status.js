@@ -372,11 +372,30 @@ return view.extend({
                 fill.style.background = charging ? 'var(--success,#2FBF71)' : cap <= 15 ? 'var(--danger,#E25555)' : cap <= 30 ? 'var(--warning,#F2B544)' : 'var(--brand,var(--primary,#2f7bf6))';
             }
             statusEl.textContent = statusText(x.status);
+            var hs = parseHistory(x.history).filter(function(p) { return isNum(p.v) && isNum(p.i) && isNum(p.temp); });
+            var estCur = x.current_now;
+            if (isNum(x.current_now) && hs.length) {
+                var sign = x.current_now > 0 ? 1 : -1;
+                var same = hs.slice(-40).filter(function(p) { return p.i * sign > 0; });
+                if (same.length >= 3) {
+                    var sumI = 0;
+                    same.forEach(function(p) { sumI += Math.abs(p.i); });
+                    estCur = sign * sumI / same.length;
+                }
+            }
             var est = '--';
-            if (isNum(x.charge_full_design) && x.charge_full_design > 0 && isNum(x.current_now) && Math.abs(x.current_now) > 20000) {
-                var design = x.charge_full_design, curI = Math.abs(x.current_now);
+            timeEl.title = '';
+            if (isNum(x.charge_full_design) && x.charge_full_design > 0 && isNum(estCur) && Math.abs(estCur) > 20000) {
+                var design = x.charge_full_design, curI = Math.abs(estCur);
                 var remain = design * (isNum(x.capacity) ? x.capacity : 0) / 100;
-                est = fmtTime(x.current_now > 0 ? (design - remain) / curI : remain / curI);
+                var estH = x.current_now > 0 ? (design - remain) / curI : remain / curI;
+                if (x.current_now < 0) {
+                    estH *= 1.1;              /* 10 % reserve on the discharge estimate */
+                    timeEl.title = '按近 2 分钟平均放电电流估算，含 10% 缓冲';
+                } else {
+                    timeEl.title = '按近 2 分钟平均充电电流估算';
+                }
+                est = fmtTime(estH);
             }
             timeEl.textContent = '约 ' + est + (isNum(x.current_now) && x.current_now > 20000 ? ' 至充满' : ' 可用');
             tTemp.textContent = isNum(x.temp) ? (x.temp / 10).toFixed(1) + ' °C' : '--';
@@ -402,7 +421,6 @@ return view.extend({
             dTake.textContent = x.takeover ? '是' : '否';
             dPd.textContent = x.pd_active ? ('已协商 PD ' + (x.pd_revision || '')) : '未启用';
             dCap.textContent = (x.charger_constant_charge_current ? (Number(x.charger_constant_charge_current) / 1000).toFixed(2) + ' A' : '--') + '（内核 3A 模式：' + (x.kernel_3a === 'Y' ? '已启用' : '未启用') + '）';
-            var hs = parseHistory(x.history).filter(function(p) { return isNum(p.v) && isNum(p.i) && isNum(p.temp); });
             if (hs.length >= 2) {
                 function series(fn) { return hs.map(fn); }
                 function range(a) { var mn = Math.min.apply(null, a), mx = Math.max.apply(null, a); return [mn, mx]; }

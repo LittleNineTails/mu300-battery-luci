@@ -70,12 +70,13 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
 
 ## Chart and live values
 
-- The battery page polls every 2 s; discharge current and power are shown signed (negative = discharge).
+- The battery page polls every 2 s; the numeric discharge current and power readouts are shown signed (negative = discharge).
 - The level card has 柱状 / 曲线 buttons (bar chart groups samples, line chart draws 5-minute samples; both include the live sample).
-- Charging and discharging use different colors: green for charging, amber/orange for discharging current/power and blue battery fill when not charging/low percentages stay amber/red. The current and power KPI sparklines color each segment (and its area) by the sign of those samples, splitting at the actual zero crossings, instead of tinting the whole sparkline by the current state.
+- Charging and discharging use different colors: green for charging, amber/orange for discharging current/power and blue battery fill when not charging/low percentages stay amber/red. The current and power KPI sparklines plot absolute magnitudes (no negative Y) and color each segment (and its area) by the sign of those samples; the color switches at the actual sign-change time while the magnitude line stays continuous. Only the numeric readouts keep the minus sign.
 - The chart history (`history`, `level-history`) is preserved across service restarts so the bar/line view can accumulate.
 - The SVG is drawn at the measured pixel width and uses 12 px labels, avoiding the old viewBox stretching that made fonts look wrong.
-- Level history is kept in `/mnt/mu300-disk/extra/mu300-battery/` (fallback `/run/mu300-battery`) so it survives plugin restarts and reboots; the fast 5-minute history remains in `/run`.
+- Level history is kept in `/mnt/mu300-disk/extra/mu300-battery/` (fallback `/run/mu300-battery`) so it survives plugin restarts and reboots; the fast 3 s history remains in `/run`.
+- The "time left / time to full" estimate uses the average of the last 2 minutes of same-direction current; the discharge estimate adds a 10% reserve to reduce jumps. Hover the estimate to see the calculation note.
 
 ## AirSIM kernel build integration (PD 3A and 3A charging)
 
