@@ -1,6 +1,7 @@
 'use strict';
 'require baseclass';
 'require rpc';
+'require mu300.common as M';
 
 var callStatus = rpc.declare({ object: 'mu300battery', method: 'status' });
 var started = false, state = null, busy = false;
@@ -21,7 +22,7 @@ function paint() {
         host.appendChild(span);
     }
     var t = state.temp / 10;
-    span.style.color = t >= 50 ? '#dc2626' : t >= 45 ? '#d97706' : '#16a34a';
+    span.style.color = M.qCol(t >= 50 ? 'poor' : t >= 45 ? 'fair' : 'good');
     var text = '电池 ' + t.toFixed(1) + '°C';
     if (span.textContent !== text) span.textContent = text;
 }
