@@ -23,7 +23,7 @@ H=/www/luci-static/resources/view/mu300/home.js
 B=/usr/lib/mu300/home.js.before-battery-luci
 if [ -f "$H" ] && ! grep -q 'mu300-battery-luci' "$H"; then
   cp -p "$H" "$B"
-  awk '1; /root\.innerHTML = this\.html\(\);/ { print "/* mu300-battery-luci: show battery temperature on the dashboard */"; print "if (typeof L.require === \"function\") Promise.resolve().then(function(){ return L.require(\"view.status.include.06_mu300_battery\"); }).then(function(m){ return m && m.attach && m.attach(root); }).catch(function(){});" }' "$H" > "$H.new"
+  awk '1; /root\.innerHTML = this\.html\(\);/ { print "/* mu300-battery-luci: show battery temperature on the dashboard */"; print "if (typeof L.require === \"function\") Promise.resolve().then(function(){ return L.require(\"view.status.include.06_mu300_battery\"); }).then(function(m){ if (!m || !m.load) return; return m.load().then(function(n){ var b = m.render(n); if (b) root.insertBefore(b, root.firstChild); }); }).catch(function(){});" }' "$H" > "$H.new"
   mv "$H.new" "$H"
 fi
 /etc/init.d/mu300-battery enable
