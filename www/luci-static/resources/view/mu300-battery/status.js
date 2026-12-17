@@ -30,6 +30,7 @@ var CSS = `
 .mbatt-switch-copy{min-width:0}.mbatt-switch-title{display:block;font-size:.86rem;font-weight:700;line-height:1.35}.mbatt-switch-desc{display:block;font-size:.72rem;color:var(--text-muted,var(--text-light,#8993a8));line-height:1.35;margin-top:2px}
 .mbatt-switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 46px}.mbatt-switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:2}.mbatt-switch-track{position:absolute;inset:0;background:#343944;border-radius:20px;transition:background .2s}.mbatt-switch-track:after{content:'';position:absolute;width:20px;height:20px;left:3px;top:3px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0005;transition:transform .2s}.mbatt-switch input:checked+.mbatt-switch-track{background:#009f99}.mbatt-switch input:checked+.mbatt-switch-track:after{transform:translateX(20px)}.mbatt-switch input:focus-visible+.mbatt-switch-track{outline:2px solid #fff;outline-offset:2px}.mbatt-switch input:disabled+.mbatt-switch-track{opacity:.5}
 .mbatt-section-label{font-size:.78rem;font-weight:700;margin:2px 0 10px}.mbatt-section-label:before{content:'●';color:#009f99;margin-right:7px}
+.mbatt-switch-row.disabled{opacity:.55;cursor:not-allowed}
 .mud-kpis.mbatt-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(max-width:700px){.mud-kpis.mbatt-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 `;
@@ -185,12 +186,14 @@ return view.extend({
         function args(over) {
             var v = { master: cur.master, show_temp: cur.show_temp, thermal: cur.thermal, smart: cur.smart, release: cur.release, pd: cur.pd, input_3a: cur.input_3a };
             for (var k in over) v[k] = over[k];
+            if (!v.thermal) v.smart = false;
             return [v.master ? 1 : 0, v.show_temp ? 1 : 0, v.thermal ? 1 : 0, Number(limit.value), Number(resume.value), v.smart ? 1 : 0, v.release ? 1 : 0, v.pd ? 1 : 0, v.input_3a ? 1 : 0];
         }
         function makeSwitch(key, label, description) {
             var input = E('input', { type: 'checkbox', 'aria-label': label });
             input.checked = !!cur[key];
             input.addEventListener('change', function() {
+                if (key === 'smart' && !cur.thermal) { input.checked = false; return; }
                 input.disabled = true;
                 var next = input.checked;
                 var over = {}; over[key] = next;
@@ -198,6 +201,11 @@ return view.extend({
                     if (!r || !r.ok) throw new Error(_((r && r.error) || 'Save failed'));
                     cur[key] = next;
                     input.disabled = false;
+                    if (key === 'thermal' && !next) {
+                        cur.smart = false;
+                        smartBtn.input.checked = false;
+                    }
+                    if (key === 'thermal') setSmartAvailability();
                 }).catch(function(e) { input.checked = !!cur[key]; notify(e.message); input.disabled = false; });
             });
             var row = E('label', { class: 'mbatt-switch-row' }, [
@@ -213,6 +221,11 @@ return view.extend({
         var showBtn = makeSwitch('show_temp', _('Show battery temperature'), _('Display battery temperature on the device dashboard'));
         var thermalBtn = makeSwitch('thermal', _('Thermal charge limit'), _('Use custom stop and resume temperatures; off uses native control'));
         var smartBtn = makeSwitch('smart', _('Smart charge current'), _('Reduce current near the stop temperature'));
+        function setSmartAvailability() {
+            smartBtn.input.disabled = !cur.thermal;
+            smartBtn.row.classList.toggle('disabled', !cur.thermal);
+        }
+        setSmartAvailability();
         var releaseBtn = makeSwitch('release', _('Release thermal limit'), _('Temporarily bypass the custom temperature limit'));
         var pdBtn = makeSwitch('pd', 'USB PD', _('Negotiate USB Power Delivery'));
         var in3Btn = makeSwitch('input_3a', _('3A input'), _('Force a 3 A input limit with a capable source'));
@@ -391,6 +404,8 @@ return view.extend({
             if (document.activeElement !== resume) resume.value = x.resume;
             var states = [masterBtn, showBtn, thermalBtn, smartBtn, releaseBtn, pdBtn, in3Btn];
             [x.master, x.show_temp, x.thermal, x.smart, x.release, x.pd_config, x.input_3a].forEach(function(v, i) { if (!states[i].input.disabled) states[i].input.checked = !!v; });
+            smartBtn.input.checked = !!x.thermal && !!x.smart;
+            setSmartAvailability();
             var cap = isNum(x.capacity) ? x.capacity : null;
             if (cap != null) {
                 capEl.textContent = cap + '%';

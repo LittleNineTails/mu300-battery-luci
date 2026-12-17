@@ -49,7 +49,8 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   above the stop threshold stops charging immediately. Raw samples remain in `/run/mu300-battery/history`.
 - **Smart charge current**: optional stepped reduction through the charger's writable `constant_charge_current`
   node within 4 °C of the stop threshold. It never raises current above the value observed when enabled, restores
-  that value when disabled, and cannot override the charger or PD source limits.
+  that value when disabled, and cannot override the charger or PD source limits. Disabling custom thermal control
+  automatically persists `SMART=0`; the switch stays disabled until custom thermal control is enabled again.
 - **Release thermal limit (解除温控限制充电)**: forces charging regardless of the threshold while the plugin is on.
 - **USB PD (USB PD)**: real `mu300-usb pd on|off` switch. With the stock kernel the U30 Air PD stack asks
   for 5 V/2 A; with the AirSIM power patches it asks for 5 V/3 A. The sink still never requests 9 V/20 V
