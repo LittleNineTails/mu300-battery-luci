@@ -15,8 +15,9 @@ var CSS = `
 .mbatt-nub{width:5px;height:14px;border-radius:0 3px 3px 0;background:currentColor}
 .mbatt-cap{font-size:42px;font-weight:750;line-height:1;font-variant-numeric:tabular-nums}
 .mbatt-now{font-size:.8rem;color:var(--text-muted,var(--text-light,#777));margin-top:3px}
-.mbatt-chart{height:172px;margin-top:6px}
+.mbatt-chart{height:172px;margin-top:6px;position:relative;touch-action:pan-y}
 .mbatt-chart svg{overflow:visible}
+.mbatt-point-tip{position:absolute;z-index:2;pointer-events:none;white-space:nowrap;padding:4px 8px;border-radius:7px;background:var(--surface,var(--background,#171b26));border:1px solid var(--hairline,var(--border,#666));box-shadow:0 2px 10px #0003;font-size:.72rem;font-variant-numeric:tabular-nums}.mbatt-point-tip[hidden]{display:none}
 .mbatt-more{font-size:.78rem}
 .mbatt-more summary{cursor:pointer;color:var(--text-muted,var(--text-light,#777));font-weight:600}
 .mbatt-more table{width:100%;margin-top:6px;border-collapse:collapse}
@@ -143,9 +144,10 @@ return view.extend({
         var chartMode = 'line';
         try { var savedMode = localStorage.getItem('mu300-battery-chart'); if (savedMode === 'bar' || savedMode === 'line') chartMode = savedMode; } catch (e) {}
         var lastLevel = {};
+        var selectedPoint = { time: null, locked: false };
         var modeBar = E('button', { class: 'mud-btn' + (chartMode === 'bar' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, _('Bars'));
         var modeLine = E('button', { class: 'mud-btn' + (chartMode === 'line' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, _('Curve'));
-        function redrawLevel() { if (lastLevel.history !== undefined) drawLevel(lastLevel.history, lastLevel.cap, lastLevel.current); }
+        function redrawLevel() { if (lastLevel.history !== undefined) drawLevel(lastLevel.history, lastLevel.cap, lastLevel.current, lastLevel.unplugAt, lastLevel.unplugCap, lastLevel.online); }
         function setChartMode(m) {
             chartMode = m;
             try { localStorage.setItem('mu300-battery-chart', m); } catch (e) {}
@@ -257,8 +259,8 @@ return view.extend({
             E('div', { class: 'mud-note' }, _('USB PD calls mu300-usb pd. With a kernel carrying the PD 3A and 3A-charging patches this 3A input switch is usually not needed; it is a backup that forces a 3 A input-current limit (master on, capable source, may exceed the PD/BC1.2 negotiated value). On a stock kernel the driver still caps charge current at 1.98 A.'))
         ]);
 
-        function drawLevel(historyStr, liveCap, liveCurrent) {
-            lastLevel = { history: historyStr, cap: liveCap, current: liveCurrent };
+        function drawLevel(historyStr, liveCap, liveCurrent, unplugAt, unplugCap, online) {
+            lastLevel = { history: historyStr, cap: liveCap, current: liveCurrent, unplugAt: unplugAt, unplugCap: unplugCap, online: online };
             while (chart.firstChild) chart.removeChild(chart.firstChild);
             var samples = [];
             if (historyStr) {
@@ -272,26 +274,18 @@ return view.extend({
             }
             if (isNum(liveCap)) samples.push({ t: Date.now() / 1000, cap: liveCap, i: isNum(liveCurrent) ? liveCurrent : 0 });
             var now = Date.now() / 1000;
-            var last = null;
-            for (var i = samples.length - 1; i >= 0; i--) {
-                if (samples[i].i > 20000) {
-                    var start = i;
-                    while (start > 0 && samples[start - 1].i > 20000) start--;
-                    var maxCap = 0;
-                    for (var k = start; k <= i; k++) maxCap = Math.max(maxCap, samples[k].cap);
-                    last = { cap: maxCap, endT: samples[i].t, ongoing: i === samples.length - 1 };
-                    break;
-                }
-            }
-            if (!last) {
-                lastTitle.textContent = _('No charging record');
-                lastSub.textContent = '';
-            } else if (last.ongoing) {
-                lastTitle.textContent = _('Charging to %d%%').format(last.cap);
+            if (String(online) === '1' && isNum(liveCurrent) && liveCurrent > 20000) {
+                lastTitle.textContent = _('Charging to %d%%').format(isNum(liveCap) ? liveCap : 0);
                 lastSub.textContent = _('Now');
+            } else if (String(online) === '1') {
+                lastTitle.textContent = _('Power connected');
+                lastSub.textContent = '';
+            } else if (isNum(unplugAt) && unplugAt > 0 && unplugAt <= now + 60) {
+                lastTitle.textContent = _('Last unplugged at %d%%').format(isNum(unplugCap) ? unplugCap : 0);
+                lastSub.textContent = _('Unplugged at %s').format(new Date(unplugAt * 1000).toLocaleString());
             } else {
-                lastTitle.textContent = _('Last charged to %d%%').format(last.cap);
-                lastSub.textContent = _('%s ago').format(fmtTime((now - last.endT) / 3600));
+                lastTitle.textContent = _('No unplug record');
+                lastSub.textContent = '';
             }
             if (samples.length < 2) {
                 chart.appendChild(E('div', { style: 'text-align:center;padding-top:64px;color:var(--text-muted,var(--text-light,#777));font-size:.8rem' }, _('Collecting battery data…')));
@@ -395,6 +389,55 @@ return view.extend({
                 }
             }
             chart.appendChild(svg);
+            var tip = E('div', { class: 'mbatt-point-tip', hidden: true });
+            chart.appendChild(tip);
+            var guide = document.createElementNS(ns, 'line');
+            guide.setAttribute('y1', top); guide.setAttribute('y2', bottom);
+            guide.style.stroke = 'var(--text-muted,var(--text-light,#777))';
+            guide.style.strokeDasharray = '3 3';
+            guide.style.pointerEvents = 'none';
+            guide.style.display = 'none';
+            svg.appendChild(guide);
+            var dot = document.createElementNS(ns, 'circle');
+            dot.setAttribute('r', 4); dot.style.fill = 'var(--brand,var(--primary,#2f7bf6))';
+            dot.style.stroke = 'var(--surface,var(--background,#fff))'; dot.style.strokeWidth = 2;
+            dot.style.pointerEvents = 'none'; dot.style.display = 'none';
+            svg.appendChild(dot);
+            function nearest(time) {
+                return recent.reduce(function(best, sample) {
+                    return !best || Math.abs(sample.t - time) < Math.abs(best.t - time) ? sample : best;
+                }, null);
+            }
+            function showPoint(sample) {
+                if (!sample) return;
+                var x = left + Math.max(0, Math.min(1, (sample.t - startT) / windowSec)) * (right - left);
+                var y = bottom - Math.max(0, Math.min(100, sample.cap)) / 100 * (bottom - top);
+                guide.setAttribute('x1', x); guide.setAttribute('x2', x);
+                dot.setAttribute('cx', x); dot.setAttribute('cy', y);
+                guide.style.display = ''; dot.style.display = '';
+                var date = new Date(sample.t * 1000);
+                tip.textContent = date.toLocaleString() + ' · ' + sample.cap + '%';
+                tip.hidden = false;
+                tip.style.left = Math.max(4, Math.min(chart.clientWidth - tip.offsetWidth - 4, x * chart.clientWidth / W + 8)) + 'px';
+                tip.style.top = Math.max(0, y * chart.clientHeight / H - 32) + 'px';
+            }
+            function hidePoint() { guide.style.display = 'none'; dot.style.display = 'none'; tip.hidden = true; }
+            function sampleAtPointer(ev) {
+                var bounds = svg.getBoundingClientRect();
+                var x = Math.max(left, Math.min(right, (ev.clientX - bounds.left) * W / bounds.width));
+                return nearest(startT + (x - left) / (right - left) * windowSec);
+            }
+            svg.addEventListener('pointermove', function(ev) { if (ev.pointerType === 'mouse' && !selectedPoint.locked) showPoint(sampleAtPointer(ev)); });
+            svg.addEventListener('pointerleave', function() { if (!selectedPoint.locked) hidePoint(); });
+            svg.addEventListener('click', function(ev) {
+                var sample = sampleAtPointer(ev);
+                if (selectedPoint.locked && selectedPoint.time === sample.t) {
+                    selectedPoint.locked = false; selectedPoint.time = null; hidePoint();
+                } else {
+                    selectedPoint.locked = true; selectedPoint.time = sample.t; showPoint(sample);
+                }
+            });
+            if (selectedPoint.locked) showPoint(nearest(selectedPoint.time));
         }
 
         function update(x) {
@@ -478,7 +521,7 @@ return view.extend({
                 sparkSignedMagnitude(spCur, aI, 20);
                 sparkSignedMagnitude(spPow, aP, 0.08);
             }
-            drawLevel(x.level_history, x.capacity, x.current_now);
+            drawLevel(x.level_history, x.capacity, x.current_now, x.last_unplug_at, x.last_unplug_capacity, x.charger_online);
         }
 
         update(s);

@@ -58,6 +58,13 @@ call:status)
  if [ -r "$_level" ]; then
    json_add_string level_history "$(tail -n 288 "$_level" | tr '\n' ';')"
  fi
+ _unplug=/mnt/mu300-disk/extra/mu300-battery/last-unplug
+ [ -r "$_unplug" ] || _unplug=/run/mu300-battery/last-unplug
+ if [ -r "$_unplug" ]; then
+   read -r _unplug_at _unplug_cap < "$_unplug"
+   case $_unplug_at in ''|*[!0-9]*) ;; *) json_add_int last_unplug_at "$_unplug_at" ;; esac
+   case $_unplug_cap in ''|*[!0-9]*) ;; *) [ "$_unplug_cap" -le 100 ] && json_add_int last_unplug_capacity "$_unplug_cap" ;; esac
+ fi
  json_dump ;;
 call:set)
  . /usr/share/libubox/jshn.sh

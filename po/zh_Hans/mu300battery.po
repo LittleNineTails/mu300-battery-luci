@@ -228,3 +228,18 @@ msgstr "协商 USB PD 供电"
 
 msgid "Force a 3 A input limit with a capable source"
 msgstr "使用支持的电源时强制 3A 输入上限"
+
+msgid "Power connected"
+msgstr "电源已连接"
+
+msgid "Last unplugged at %d%%"
+msgstr "上次拔掉电源时 %d%%"
+
+msgid "Unplugged %s ago"
+msgstr "%s前拔掉电源"
+
+msgid "Unplugged at %s"
+msgstr "拔掉电源时间：%s"
+
+msgid "No unplug record"
+msgstr "暂无拔线记录"

@@ -122,12 +122,15 @@ restore_current() {
 daemon() {
     mkdir -p "$RUN" 2>/dev/null
     if [ -d /mnt/mu300-disk ] && mkdir -p "$LEVEL_DIR" 2>/dev/null && [ -w "$LEVEL_DIR" ]; then
-        LEVEL="$LEVEL_DIR/level-history"; LEVEL_TS="$LEVEL_DIR/level-ts"
+        LEVEL="$LEVEL_DIR/level-history"; LEVEL_TS="$LEVEL_DIR/level-ts"; UNPLUG="$LEVEL_DIR/last-unplug"
     else
-        LEVEL="$RUN/level-history"; LEVEL_TS="$RUN/level-ts"
+        LEVEL="$RUN/level-history"; LEVEL_TS="$RUN/level-ts"; UNPLUG="$RUN/last-unplug"
     fi
     if [ ! -f "$LEVEL" ] && [ -f "$RUN/level-history" ]; then cp "$RUN/level-history" "$LEVEL" 2>/dev/null; fi
     if [ ! -f "$LEVEL_TS" ] && [ -f "$RUN/level-ts" ]; then cp "$RUN/level-ts" "$LEVEL_TS" 2>/dev/null; fi
+    prev_online=
+    CH=$(charger)
+    [ -n "$CH" ] && prev_online=$(cat "$CH/online" 2>/dev/null)
     while :; do
         load
         [ "$MASTER" = 1 ] || break
@@ -147,6 +150,18 @@ daemon() {
         volt=$(cat "$BAT/voltage_now" 2>/dev/null)
         curr=$(cat "$BAT/current_now" 2>/dev/null)
         cap=$(cat "$BAT/capacity" 2>/dev/null)
+        online=
+        [ -n "$CH" ] && online=$(cat "$CH/online" 2>/dev/null)
+        case $online in
+            0|1)
+                if [ "$prev_online" = 1 ] && [ "$online" = 0 ]; then
+                    case $cap in
+                        ''|*[!0-9]*) ;;
+                        *) printf '%s %s\n' "$(date +%s)" "$cap" > "$UNPLUG.new" && mv "$UNPLUG.new" "$UNPLUG" ;;
+                    esac
+                fi
+                prev_online=$online ;;
+        esac
         case $volt$curr$cap in
             ''|*[!0-9-]*) ;;
             *) echo "$(date +%s) $volt $curr $cap ${temp:-0}" >> "$RUN/history"
