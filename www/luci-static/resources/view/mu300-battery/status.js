@@ -110,7 +110,7 @@ return view.extend({
         if (!s || s.error) return E('p', {}, _('Unable to read battery information.'));
         M.injectCss();
         var notify = function(m) { ui.addNotification(null, E('p', {}, m)); };
-        var cur = { master: !!s.master, show_temp: !!s.show_temp, thermal: !!s.thermal, smart: !!s.smart, release: !!s.release, pd: !!s.pd, input_3a: !!s.input_3a, limit: s.limit || 45, resume: s.resume == null ? 40 : s.resume };
+        var cur = { master: !!s.master, show_temp: !!s.show_temp, thermal: !!s.thermal, smart: !!s.smart, release: !!s.release, pd: !!s.pd_config, input_3a: !!s.input_3a, limit: s.limit || 45, resume: s.resume == null ? 40 : s.resume };
 
         var fill = E('span', { class: 'mbatt-fill' });
         var icon = E('span', { class: 'mbatt-icon' }, [
@@ -386,9 +386,11 @@ return view.extend({
 
         function update(x) {
             if (!x || x.error) return;
-            cur.master = !!x.master; cur.show_temp = !!x.show_temp; cur.thermal = !!x.thermal; cur.smart = !!x.smart; cur.release = !!x.release; cur.pd = !!x.pd; cur.input_3a = !!x.input_3a; cur.limit = x.limit; cur.resume = x.resume;
+            cur.master = !!x.master; cur.show_temp = !!x.show_temp; cur.thermal = !!x.thermal; cur.smart = !!x.smart; cur.release = !!x.release; cur.pd = !!x.pd_config; cur.input_3a = !!x.input_3a; cur.limit = x.limit; cur.resume = x.resume;
+            if (document.activeElement !== limit) limit.value = x.limit;
+            if (document.activeElement !== resume) resume.value = x.resume;
             var states = [masterBtn, showBtn, thermalBtn, smartBtn, releaseBtn, pdBtn, in3Btn];
-            [x.master, x.show_temp, x.thermal, x.smart, x.release, x.pd, x.input_3a].forEach(function(v, i) { if (!states[i].input.disabled) states[i].input.checked = !!v; });
+            [x.master, x.show_temp, x.thermal, x.smart, x.release, x.pd_config, x.input_3a].forEach(function(v, i) { if (!states[i].input.disabled) states[i].input.checked = !!v; });
             var cap = isNum(x.capacity) ? x.capacity : null;
             if (cap != null) {
                 capEl.textContent = cap + '%';
@@ -466,7 +468,12 @@ return view.extend({
 
         update(s);
         setTimeout(redrawLevel, 0);
-        setInterval(function() { callStatus().then(function(x) { update(x); }).catch(function() {}); }, 2000);
+        var polling = false;
+        setInterval(function() {
+            if (polling) return;
+            polling = true;
+            callStatus().then(update).catch(function() {}).then(function() { polling = false; });
+        }, 2000);
 
         return E('div', { class: 'mud' }, [
             E('style', {}, CSS),
