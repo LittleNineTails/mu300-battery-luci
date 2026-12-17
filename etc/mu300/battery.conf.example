@@ -5,8 +5,11 @@ MASTER=1
 SHOW_TEMP=1
 # Enforce a battery temperature charging limit (uses LIMIT below)
 THERMAL=1
-# Temperature limit in degrees Celsius; resume 5 C below
+# Stop and resume temperatures in degrees Celsius
 LIMIT=45
+RESUME=40
+# Adjust the charger's charge current as temperature approaches LIMIT
+SMART=0
 # Force charging even above the limit (解除温控限制充电)
 RELEASE=0
 # USB Power Delivery (experimental, mu300-usb pd on/off)

@@ -17,7 +17,7 @@ charging temperature guard, and a battery parameters page.
 | 构建 | AirSIM 的 `scripts/charging-3a.py`、`scripts/prepare-kernel-build.py`、`build.sh`、`dsp-kernel.yml` | 在内核打完 MU-300 补丁后应用；同时保留 `arch/arm64/mm/init.c` 的 DSP 预留 |
 | 插件 | **USB PD** 开关 | 真实调用 `mu300-usb pd on/off`；是独立的 USB-C 模式开关，不受电池总开关的温控逻辑影响 |
 | 插件 | **3A 输入** 开关 | 仅在总开关开启时把 `input_current_limit` 强制为 3 A；关闭该开关或总开关时恢复 2 A；是输入侧备份 |
-| 插件 | 温度阈值 / 解除限制 | 阈值 ≠ 45°C、关闭温控或解除限制时，禁用 `mu300-power` 原生 guard 并由插件接管；总开关关闭恢复原生 45/40°C 控制 |
+| 插件 | 温控限充 | 开启时由插件按停充和恢复温度控制；关闭时交还 `mu300-power` 原生 45/40°C 温控 |
 
 AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包含 bq 3 A 与 DSP 预留；PD 3 A 的
 `ump9620-tcpc.ko` 在音频产物（`u30air-6.18.67-audio-candidate`）中，需单独安装到 `/lib/modules/<内核版本>/`。
@@ -43,9 +43,13 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   The separate **USB PD** switch remains an independent USB-C mode control.
 - **Show battery temperature on the dashboard (在设备详情页显示电池温度)**: appends `· 43.9 °C` to the battery line of the
   MU300 home/device card.
-- **Thermal limit (温控限充)** with a **threshold in °C** (20–80, default 45, resumes 5 °C below): when the threshold
-  is the default 45 the plugin leaves `mu300-power`'s native guard in charge; any other threshold makes the plugin
-  take over the charger's `charge_type` itself.
+- **Thermal limit (温控限充)**: the plugin controls charging at every configured stop temperature, including the
+  default 45 °C. `RESUME` is independently configurable below `LIMIT` (default 40 °C). Invalid temperature readings
+  fail closed; isolated jumps greater than 3 °C are checked against a second sample, while an upward reading at or
+  above the stop threshold stops charging immediately. Raw samples remain in `/run/mu300-battery/history`.
+- **Smart charge current**: optional stepped reduction through the charger's writable `constant_charge_current`
+  node within 4 °C of the stop threshold. It never raises current above the value observed when enabled, restores
+  that value when disabled, and cannot override the charger or PD source limits.
 - **Release thermal limit (解除温控限制充电)**: forces charging regardless of the threshold while the plugin is on.
 - **USB PD (USB PD)**: real `mu300-usb pd on|off` switch. With the stock kernel the U30 Air PD stack asks
   for 5 V/2 A; with the AirSIM power patches it asks for 5 V/3 A. The sink still never requests 9 V/20 V
@@ -115,24 +119,19 @@ unless you need to override a source/contract; the kernel requests 3 A itself.
 
 ## Temperature handover
 
-With a custom threshold (anything other than 45 °C), thermal limit off, or release on, the plugin disables
-`mu300-power`'s charge guard (its `switch-failed` marker) and controls the charger's `charge_type` with its own
-hysteresis: stop at `LIMIT`, resume 5 °C below. The previous bug of inheriting `mu300-power`'s off state made a
-threshold of 47 °C still look stopped at 45 °C; the plugin now resumes whenever it did not stop charging itself.
-Turning the master switch off stops the plugin and hands the guard back to `mu300-power` (restoring its 45/40 °C
-control and 2 A input).
+When thermal limit is enabled, the plugin disables `mu300-power`'s charge guard and controls `charge_type` with
+`LIMIT` and `RESUME`, including the default 45/40 °C pair. Turning thermal limit or the master switch off hands
+temperature control back to `mu300-power`.
 
 ## How it coexists with mu300-power
 
 `mu300-power` has its own charge guard (battery > 45.0 °C pauses charging, < 40.0 °C resumes; plus `CHARGE_TO` and
 `CHARGE_PAUSE`). This plugin does **not** modify that script:
 
-- With the default 45 °C limit and release off, the plugin does not take over at all: `mu300-power` keeps doing
-  temperature control, and its charge limit / manual pause keep working.
-- With a non-45 limit, thermal limit off, or release on, the plugin takes over the charger's `charge_type`
+- With thermal limit enabled, the plugin takes over the charger's `charge_type`
   (`N/A` = off, `Fast` = on) and disables the `mu300-power` guard for that time (via its `switch-failed` marker) so
   they do not fight. While takeover is active, `mu300-power`'s charge limit / manual pause are suspended.
-- Turning the master switch off (or returning to the default 45 °C / release off) hands the guard back and restores
+- Turning thermal limit or the master switch off hands the guard back and restores
   charging state (writes `Fast` if the plugin was the one that switched charging off).
 
 The plugin's service is `mu300-battery` (`/etc/init.d/mu300-battery`, `/usr/libexec/mu300-battery`, config in

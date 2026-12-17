@@ -1,16 +1,19 @@
 #!/bin/sh
 case "$1:$2" in
-list:) printf '%s\n' '{"status":{},"set":{"master":1,"show_temp":1,"thermal":1,"limit":45,"release":0,"pd":0,"input_3a":0}}' ;;
+list:) printf '%s\n' '{"status":{},"set":{"master":1,"show_temp":1,"thermal":1,"limit":45,"resume":40,"smart":0,"release":0,"pd":0,"input_3a":0}}' ;;
 call:status)
  . /usr/share/libubox/jshn.sh
  . /etc/mu300/battery.conf 2>/dev/null || true
  MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}
+ RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}
  B=/sys/class/power_supply/sc27xx-fgu
  json_init
  json_add_boolean master "$([ "$MASTER" = 1 ] && echo 1 || echo 0)"
  json_add_boolean show_temp "$([ "$SHOW_TEMP" = 1 ] && echo 1 || echo 0)"
  json_add_boolean thermal "$([ "$THERMAL" = 1 ] && echo 1 || echo 0)"
  json_add_int limit "$LIMIT"
+ json_add_int resume "$RESUME"
+ json_add_boolean smart "$([ "$SMART" = 1 ] && echo 1 || echo 0)"
  json_add_boolean release "$([ "$RELEASE" = 1 ] && echo 1 || echo 0)"
  json_add_boolean input_3a "$([ "$INPUT_3A" = 1 ] && echo 1 || echo 0)"
  _rev=$(cat /sys/class/typec/port0/usb_power_delivery_revision 2>/dev/null)
@@ -59,26 +62,33 @@ call:set)
  . /usr/share/libubox/jshn.sh
  . /etc/mu300/battery.conf 2>/dev/null || true
  MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}
+ RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}
  request='{}'; IFS= read -r request || :; [ -n "$request" ] || request='{}'
  json_load "$request"
  json_get_var v_master master; [ -n "${v_master:-}" ] && MASTER=$v_master
  json_get_var v_show show_temp; [ -n "${v_show:-}" ] && SHOW_TEMP=$v_show
  json_get_var v_thermal thermal; [ -n "${v_thermal:-}" ] && THERMAL=$v_thermal
  json_get_var v_limit limit; [ -n "${v_limit:-}" ] && LIMIT=$v_limit
+ json_get_var v_resume resume; [ -n "${v_resume:-}" ] && RESUME=$v_resume
+ json_get_var v_smart smart; [ -n "${v_smart:-}" ] && SMART=$v_smart
  json_get_var v_release release; [ -n "${v_release:-}" ] && RELEASE=$v_release
  json_get_var v_pd pd; [ -n "${v_pd:-}" ] && PD=$v_pd
  json_get_var v_input_3a input_3a; [ -n "${v_input_3a:-}" ] && INPUT_3A=$v_input_3a
- for pair in "MASTER:$MASTER" "SHOW_TEMP:$SHOW_TEMP" "THERMAL:$THERMAL" "RELEASE:$RELEASE" "PD:$PD" "INPUT_3A:$INPUT_3A"; do
+ for pair in "MASTER:$MASTER" "SHOW_TEMP:$SHOW_TEMP" "THERMAL:$THERMAL" "SMART:$SMART" "RELEASE:$RELEASE" "PD:$PD" "INPUT_3A:$INPUT_3A"; do
    _v=${pair#*:}; case $_v in 0|1) ;; *) echo '{"error":"invalid switch value"}'; exit 0 ;; esac
  done
  case $LIMIT in ''|*[!0-9]*) echo '{"error":"invalid limit"}'; exit 0 ;; esac
  [ "$LIMIT" -ge 20 ] && [ "$LIMIT" -le 80 ] || { echo '{"error":"limit must be 20-80"}'; exit 0; }
+ case $RESUME in ''|*[!0-9]*) echo '{"error":"invalid resume temperature"}'; exit 0 ;; esac
+ [ "$RESUME" -ge 0 ] && [ "$RESUME" -lt "$LIMIT" ] || { echo '{"error":"resume must be below limit"}'; exit 0; }
  umask 077
  cat > /etc/mu300/battery.conf <<CONF
 MASTER=$MASTER
 SHOW_TEMP=$SHOW_TEMP
 THERMAL=$THERMAL
 LIMIT=$LIMIT
+RESUME=$RESUME
+SMART=$SMART
 RELEASE=$RELEASE
 PD=$PD
 INPUT_3A=$INPUT_3A

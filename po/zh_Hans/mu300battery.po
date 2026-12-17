@@ -192,3 +192,15 @@ msgstr "°C（20–80，默认 45）"
 
 msgid "Manage MU300 battery"
 msgstr "管理 MU300 电池"
+
+msgid "Smart charge current"
+msgstr "智能充电电流"
+
+msgid "Resume charging at"
+msgstr "恢复充电温度"
+
+msgid "°C (below stop temperature)"
+msgstr "°C（低于停充温度）"
+
+msgid "Thermal control stops charging at the stop temperature and resumes at the configured lower temperature. Smart current reduces charge current near the stop temperature."
+msgstr "达到停充温度时停止充电，降至设定恢复温度后重新充电。智能电流会在接近停充温度时降低充电电流。"

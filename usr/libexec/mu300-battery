@@ -1,6 +1,6 @@
 #!/bin/sh
 # mu300-battery -- battery temperature charging guard for the MU300 battery plugin.
-# While it takes over (release, no thermal limit, or a custom threshold) it disables mu300-power's charge guard
+# While thermal control is enabled it disables mu300-power's charge guard
 # through its switch-failed marker so the two do not fight, and restores it when the plugin hands back.
 CONF=/etc/mu300/battery.conf
 RUN=/run/mu300-battery
@@ -10,7 +10,7 @@ BAT=/sys/class/power_supply/sc27xx-fgu
 
 load() {
     . "$CONF" 2>/dev/null || true
-    MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}
+    MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}
 }
 
 charger() {
@@ -47,13 +47,70 @@ handback() {
 }
 
 restore() {
+    CH=$(charger)
     handback
+    restore_current
     if [ -f "$RUN/forced-3a" ]; then
         CH=$(charger)
         [ -n "$CH" ] && echo 2000000 > "$CH/input_current_limit" 2>/dev/null
     fi
     rm -f "$RUN/we-off" "$RUN/guard-taken" "$RUN/guard-existed"
     rm -f "$RUN/forced-3a"
+}
+
+valid_temp() {
+    case $1 in ''|*[!0-9]*) return 1 ;; esac
+    [ "$1" -ge 0 ] && [ "$1" -le 800 ]
+}
+
+# A single implausible sample must not start or stop charging. The raw value
+# remains available to the UI for diagnosing the sensor or driver.
+filtered_temp() {
+    valid_temp "$1" || return 1
+    old=$(cat "$RUN/last-temp" 2>/dev/null)
+    if valid_temp "$old" && [ "$1" -lt "$((LIMIT * 10))" ] && [ "$(( $1 > old ? $1 - old : old - $1 ))" -gt 30 ]; then
+        pending=$(cat "$RUN/pending-temp" 2>/dev/null)
+        if ! valid_temp "$pending" || [ "$(( $1 > pending ? $1 - pending : pending - $1 ))" -gt 10 ]; then
+            echo "$1" > "$RUN/pending-temp"
+            return 1
+        fi
+    fi
+    echo "$1" > "$RUN/last-temp"
+    rm -f "$RUN/pending-temp"
+    return 0
+}
+
+smart_current() {
+    [ -n "$CH" ] && [ -w "$CH/constant_charge_current" ] || return 0
+    max=$(cat "$RUN/smart-original" 2>/dev/null)
+    if [ -z "$max" ]; then
+        max=$(cat "$CH/constant_charge_current" 2>/dev/null)
+        case $max in ''|*[!0-9]*) return 0 ;; esac
+        echo "$max" > "$RUN/smart-original"
+    fi
+    # Temperatures are tenths of a degree. Reduce current in steps as the
+    # battery approaches the stop threshold; recover slowly after cooling.
+    gap=$((LIMIT * 10 - effective_temp))
+    if [ "$gap" -le 10 ]; then target=$((max / 4))
+    elif [ "$gap" -le 20 ]; then target=$((max / 2))
+    elif [ "$gap" -le 40 ]; then target=$((max * 3 / 4))
+    else target=$max; fi
+    [ "$target" -ge 500000 ] || target=500000
+    [ "$target" -le "$max" ] || target=$max
+    current=$(cat "$CH/constant_charge_current" 2>/dev/null)
+    case $current in ''|*[!0-9]*) return 0 ;; esac
+    if [ "$target" -gt "$current" ]; then
+        target=$((current + 250000))
+        [ "$target" -le "$max" ] || target=$max
+    fi
+    [ "$target" = "$current" ] || echo "$target" > "$CH/constant_charge_current" 2>/dev/null
+}
+
+restore_current() {
+    if [ -f "$RUN/smart-original" ] && [ -n "$CH" ] && [ -w "$CH/constant_charge_current" ]; then
+        cat "$RUN/smart-original" > "$CH/constant_charge_current" 2>/dev/null
+    fi
+    rm -f "$RUN/smart-original"
 }
 
 daemon() {
@@ -79,6 +136,7 @@ daemon() {
                 rm -f "$RUN/forced-3a"
             fi
         fi
+        effective_temp=
         temp=$(cat "$BAT/temp" 2>/dev/null)
         volt=$(cat "$BAT/voltage_now" 2>/dev/null)
         curr=$(cat "$BAT/current_now" 2>/dev/null)
@@ -100,21 +158,26 @@ daemon() {
                fi ;;
         esac
         take=0
-        if [ "$RELEASE" = 1 ] || [ "$THERMAL" = 0 ] || { [ "$THERMAL" = 1 ] && [ "$LIMIT" != 45 ]; }; then take=1; fi
+        [ "$THERMAL" = 1 ] && take=1
         if [ "$take" = 1 ]; then
             takeover
             want=Fast
             if [ "$RELEASE" != 1 ] && [ "$THERMAL" = 1 ]; then
-                lim=$((LIMIT * 10)); res=$(((LIMIT - 5) * 10)); [ "$res" -lt 0 ] && res=0
-                case $temp in
-                    ''|*[!0-9-]*) want=Fast ;;
-                    *) if [ "$temp" -ge "$lim" ]; then want=N/A
-                       elif [ "$temp" -le "$res" ]; then want=Fast
-                       else [ -f "$RUN/we-off" ] && want=N/A || want=Fast
-                       fi ;;
-                esac
-            elif [ "$THERMAL" = 0 ] && [ "$RELEASE" != 1 ]; then
-                want=Fast
+                lim=$((LIMIT * 10)); res=$((RESUME * 10))
+                if filtered_temp "$temp"; then
+                    effective_temp=$temp
+                    if [ "$effective_temp" -ge "$lim" ]; then want=N/A
+                    elif [ "$effective_temp" -le "$res" ]; then want=Fast
+                    else [ -f "$RUN/we-off" ] && want=N/A || want=Fast
+                    fi
+                else
+                    effective_temp=$(cat "$RUN/last-temp" 2>/dev/null)
+                    if valid_temp "$effective_temp"; then
+                        if [ "$effective_temp" -ge "$lim" ] || [ -f "$RUN/we-off" ]; then want=N/A; fi
+                    else
+                        want=N/A
+                    fi
+                fi
             fi
             if [ "$want" = N/A ]; then
                 write_type N/A
@@ -123,8 +186,14 @@ daemon() {
                 write_type Fast
                 rm -f "$RUN/we-off"
             fi
+            if [ "$SMART" = 1 ] && [ "$THERMAL" = 1 ] && [ "$RELEASE" != 1 ] && valid_temp "$effective_temp"; then
+                smart_current
+            else
+                restore_current
+            fi
         else
             handback
+            restore_current
         fi
         sleep 3
     done
