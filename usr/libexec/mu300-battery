@@ -88,9 +88,9 @@ smart_current() {
         case $max in ''|*[!0-9]*) return 0 ;; esac
         echo "$max" > "$RUN/smart-original"
     fi
-    # The manual 3 A input switch is also the smart charge-current ceiling.
-    # Do not let the smart controller request 3 A when that switch is off.
-    if [ "$INPUT_3A" = 1 ]; then ceiling=3000000; else ceiling=2000000; fi
+    # Match the stock bq256xx charge-current ceiling (1.98 A) when the 3 A
+    # extension is off; the patched kernel raises that ceiling to 3 A.
+    if [ "$INPUT_3A" = 1 ]; then ceiling=3000000; else ceiling=1980000; fi
     [ "$max" -le "$ceiling" ] || max=$ceiling
     input_limit=$(cat "$CH/input_current_limit" 2>/dev/null)
     case $input_limit in ''|*[!0-9]*) ;; *) if [ "$input_limit" -ge 500000 ]; then [ "$max" -le "$input_limit" ] || max=$input_limit; fi ;; esac
