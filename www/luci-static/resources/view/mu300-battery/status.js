@@ -177,6 +177,18 @@ return view.extend({
         var modeBar = E('button', { class: 'mud-btn' + (chartMode === 'bar' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, _('Bars'));
         var modeLine = E('button', { class: 'mud-btn' + (chartMode === 'line' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, _('Curve'));
         function redrawLevel() { if (lastLevel.history !== undefined) drawLevel(lastLevel.history, lastLevel.cap, lastLevel.current, lastLevel.unplugAt, lastLevel.unplugCap, lastLevel.online); }
+        function dismissPointOutside(ev) {
+            if (!chart.isConnected) {
+                document.removeEventListener('pointerdown', dismissPointOutside);
+                return;
+            }
+            if (!chart.contains(ev.target) && selectedPoint.locked && !chartDragging) {
+                selectedPoint.locked = false;
+                selectedPoint.time = null;
+                redrawLevel();
+            }
+        }
+        document.addEventListener('pointerdown', dismissPointOutside);
         function setChartMode(m) {
             chartMode = m;
             try { localStorage.setItem('mu300-battery-chart', m); } catch (e) {}
