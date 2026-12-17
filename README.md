@@ -72,7 +72,9 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   are green, other samples blue; its last-event label uses the actual unplug time once recorded.
 - Hover the battery-level chart with a mouse, or press and drag with a mouse/finger to scrub sampled local time and
   battery level. Repeatedly tapping the same sample dismisses the marker. On narrow screens the percentage axis is
-  compact and the tooltip is translucent. The "last" timestamp is recorded from the charger's `online`
+  compact (the `%` suffix moves to the chart context) and the tooltip is translucent. The curve uses monotone cubic
+  interpolation, so it looks smoother without inventing peaks; bar mode highlights the selected bar instead of
+  drawing a curve marker. The "last" timestamp is recorded from the charger's `online`
   transition from 1 to 0 (within the daemon's 3-second polling interval), not inferred from 100% or current going
   idle. Earlier unplug events are not retroactively fabricated; the first precise timestamp appears after a new
   unplug event while the battery service is running.

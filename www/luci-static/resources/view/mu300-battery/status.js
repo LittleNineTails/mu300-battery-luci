@@ -38,6 +38,33 @@ var CSS = `
 `;
 
 function isNum(x) { return typeof x === 'number' && isFinite(x); }
+/* Monotone cubic interpolation follows the samples without inventing peaks. */
+function smoothSegments(points) {
+    var n = points.length, slopes = [], widths = [], tangents = [], result = [];
+    if (n < 2) return result;
+    for (var i = 0; i < n - 1; i++) {
+        var dx = Math.max(0.001, points[i + 1][0] - points[i][0]);
+        widths.push(dx);
+        slopes.push((points[i + 1][1] - points[i][1]) / dx);
+    }
+    tangents[0] = slopes[0]; tangents[n - 1] = slopes[n - 2];
+    for (var j = 1; j < n - 1; j++) {
+        if (slopes[j - 1] * slopes[j] <= 0) tangents[j] = 0;
+        else {
+            var w1 = 2 * widths[j] + widths[j - 1], w2 = widths[j] + 2 * widths[j - 1];
+            tangents[j] = (w1 + w2) / (w1 / slopes[j - 1] + w2 / slopes[j]);
+        }
+    }
+    for (var k = 0; k < n - 1; k++) {
+        var x0 = points[k][0], y0 = points[k][1], x1 = points[k + 1][0], y1 = points[k + 1][1];
+        var span = Math.max(0.001, x1 - x0);
+        result.push('M' + x0.toFixed(1) + ' ' + y0.toFixed(1) + 'C' +
+            (x0 + span / 3).toFixed(1) + ' ' + (y0 + tangents[k] * span / 3).toFixed(1) + ' ' +
+            (x1 - span / 3).toFixed(1) + ' ' + (y1 - tangents[k + 1] * span / 3).toFixed(1) + ' ' +
+            x1.toFixed(1) + ' ' + y1.toFixed(1));
+    }
+    return result;
+}
 function fmtTime(h) {
     if (!isNum(h) || h <= 0 || h > 999) return '--';
     var n = Math.round(h * 60), hh = Math.floor(n / 60), mm = n % 60;
@@ -307,7 +334,7 @@ return view.extend({
             svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
             svg.style.width = '100%'; svg.style.height = H + 'px'; svg.style.display = 'block';
             var compact = W < 520;
-            var left = compact ? 30 : 46, right = W - (compact ? 5 : 12), top = 14, bottom = H - 34;
+            var left = compact ? 19 : 46, right = W - (compact ? 4 : 12), top = 14, bottom = H - 34;
             function line(y) {
                 var e = document.createElementNS(ns, 'line');
                 e.setAttribute('x1', left); e.setAttribute('x2', right);
@@ -318,7 +345,7 @@ return view.extend({
             function text(x, y, t, anchor) {
                 var e = document.createElementNS(ns, 'text');
                 e.setAttribute('x', x); e.setAttribute('y', y);
-                e.setAttribute('font-size', compact ? 10 : 12);
+                e.setAttribute('font-size', compact ? 9 : 12);
                 e.setAttribute('text-anchor', anchor || 'start');
                 e.style.fill = 'var(--text-muted, var(--text-light, #777))';
                 e.style.fontFamily = 'inherit';
@@ -335,14 +362,15 @@ return view.extend({
                 return d.getHours() + ':00';
             }
             line(top); line((top + bottom) / 2); line(bottom);
-            text(compact ? 0 : 4, top + 4, '100%');
-            text(compact ? 0 : 4, (top + bottom) / 2 + 4, '50%');
-            text(compact ? 0 : 4, bottom + 4, '0%');
+            text(compact ? 0 : 4, top + 4, compact ? '100' : '100%');
+            text(compact ? 0 : 4, (top + bottom) / 2 + 4, compact ? '50' : '50%');
+            text(compact ? 0 : 4, bottom + 4, compact ? '0' : '0%');
             [0, 1 / 3, 2 / 3, 1].forEach(function(f, idx) {
                 var t = startT + f * windowSec;
                 var lx = left + f * (right - left);
                 text(lx, bottom + 21, tickLabel(t, idx === 3), 'middle');
             });
+            var barSamples = [], barRects = [];
             if (chartMode === 'bar') {
                 var bucketSec = windowSec <= 7200 ? 300 : windowSec <= 43200 ? 1800 : 3600;
                 var bucketCount = Math.max(1, Math.ceil(windowSec / bucketSec));
@@ -368,14 +396,17 @@ return view.extend({
                     rect.setAttribute('rx', 2.5);
                     rect.style.fill = s.chg ? 'var(--success,#2FBF71)' : 'var(--brand,var(--primary,#2f7bf6))';
                     svg.appendChild(rect);
+                    barSamples.push({ t: startT + Number(key) * bucketSec, cap: s.cap, end: Math.min(now, startT + (Number(key) + 1) * bucketSec) });
+                    barRects.push(rect);
                 });
             } else {
                 var pts = recent.slice().sort(function(a, b) { return a.t - b.t; });
                 if (pts.length >= 2) {
                     function px(s) { return left + Math.max(0, Math.min(1, (s.t - startT) / windowSec)) * (right - left); }
                     function py(s) { return bottom - Math.max(0, Math.min(100, s.cap)) / 100 * (bottom - top); }
-                    var area = '';
-                    pts.forEach(function(s, j) { area += (j ? 'L' : 'M') + px(s).toFixed(1) + ' ' + py(s).toFixed(1); });
+                    var segments = smoothSegments(pts.map(function(s) { return [px(s), py(s)]; }));
+                    var area = segments[0];
+                    for (var j = 1; j < segments.length; j++) area += segments[j].replace(/^M[^C]*C/, 'C');
                     area += 'L' + px(pts[pts.length - 1]).toFixed(1) + ' ' + bottom + 'L' + px(pts[0]).toFixed(1) + ' ' + bottom + 'Z';
                     var ap = document.createElementNS(ns, 'path');
                     ap.setAttribute('d', area);
@@ -384,9 +415,11 @@ return view.extend({
                     svg.appendChild(ap);
                     for (var j = 1; j < pts.length; j++) {
                         var seg = document.createElementNS(ns, 'path');
-                        seg.setAttribute('d', 'M' + px(pts[j - 1]).toFixed(1) + ' ' + py(pts[j - 1]).toFixed(1) + 'L' + px(pts[j]).toFixed(1) + ' ' + py(pts[j]).toFixed(1));
+                        seg.setAttribute('d', segments[j - 1]);
                         seg.style.fill = 'none';
                         seg.style.strokeWidth = '2.2';
+                        seg.style.strokeLinecap = 'round';
+                        seg.setAttribute('vector-effect', 'non-scaling-stroke');
                         seg.style.stroke = (pts[j].i > 20000 || pts[j - 1].i > 20000) ? 'var(--success,#2FBF71)' : 'var(--brand,var(--primary,#2f7bf6))';
                         svg.appendChild(seg);
                     }
@@ -408,7 +441,13 @@ return view.extend({
             dot.style.pointerEvents = 'none'; dot.style.display = 'none';
             svg.appendChild(dot);
             function nearest(time) {
-                return recent.reduce(function(best, sample) {
+                var source = chartMode === 'bar' ? barSamples : recent;
+                if (chartMode === 'bar') {
+                    for (var b = 0; b < source.length; b++) {
+                        if (time >= source[b].t && time < source[b].end) return source[b];
+                    }
+                }
+                return source.reduce(function(best, sample) {
                     return !best || Math.abs(sample.t - time) < Math.abs(best.t - time) ? sample : best;
                 }, null);
             }
@@ -416,16 +455,33 @@ return view.extend({
                 if (!sample) return;
                 var x = left + Math.max(0, Math.min(1, (sample.t - startT) / windowSec)) * (right - left);
                 var y = bottom - Math.max(0, Math.min(100, sample.cap)) / 100 * (bottom - top);
-                guide.setAttribute('x1', x); guide.setAttribute('x2', x);
-                dot.setAttribute('cx', x); dot.setAttribute('cy', y);
-                guide.style.display = ''; dot.style.display = '';
+                if (chartMode === 'bar') {
+                    guide.style.display = 'none'; dot.style.display = 'none';
+                    barRects.forEach(function(rect, i) {
+                        var active = barSamples[i] === sample;
+                        rect.style.opacity = active ? '1' : '.45';
+                        rect.style.stroke = active ? 'var(--text,#fff)' : 'none';
+                        rect.style.strokeWidth = active ? '1.5' : '0';
+                    });
+                    var activeRect = barRects[barSamples.indexOf(sample)];
+                    if (activeRect) x = Number(activeRect.getAttribute('x')) + Number(activeRect.getAttribute('width')) / 2;
+                } else {
+                    guide.setAttribute('x1', x); guide.setAttribute('x2', x);
+                    dot.setAttribute('cx', x); dot.setAttribute('cy', y);
+                    guide.style.display = ''; dot.style.display = '';
+                }
                 var date = new Date(sample.t * 1000);
-                tip.textContent = date.toLocaleString() + ' · ' + sample.cap + '%';
+                tip.textContent = chartMode === 'bar'
+                    ? date.toLocaleString() + ' – ' + new Date(sample.end * 1000).toLocaleTimeString() + ' · ' + sample.cap + '%'
+                    : date.toLocaleString() + ' · ' + sample.cap + '%';
                 tip.hidden = false;
                 tip.style.left = Math.max(4, Math.min(chart.clientWidth - tip.offsetWidth - 4, x * chart.clientWidth / W + 8)) + 'px';
                 tip.style.top = Math.max(0, y * chart.clientHeight / H - 32) + 'px';
             }
-            function hidePoint() { guide.style.display = 'none'; dot.style.display = 'none'; tip.hidden = true; }
+            function hidePoint() {
+                guide.style.display = 'none'; dot.style.display = 'none'; tip.hidden = true;
+                barRects.forEach(function(rect) { rect.style.opacity = ''; rect.style.stroke = 'none'; });
+            }
             function sampleAtPointer(ev) {
                 var bounds = svg.getBoundingClientRect();
                 var x = Math.max(left, Math.min(right, (ev.clientX - bounds.left) * W / bounds.width));
