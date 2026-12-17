@@ -204,3 +204,27 @@ msgstr "°C（低于停充温度）"
 
 msgid "Thermal control stops charging at the stop temperature and resumes at the configured lower temperature. Smart current reduces charge current near the stop temperature."
 msgstr "达到停充温度时停止充电，降至设定恢复温度后重新充电。智能电流会在接近停充温度时降低充电电流。"
+
+msgid "Controls"
+msgstr "控制"
+
+msgid "Enable battery management and data collection"
+msgstr "启用电池管理和数据采集"
+
+msgid "Display battery temperature on the device dashboard"
+msgstr "在设备详情页显示电池温度"
+
+msgid "Use custom stop and resume temperatures; off uses native control"
+msgstr "按自定义温度停充和复充；关闭后由系统原生温控接管"
+
+msgid "Reduce current near the stop temperature"
+msgstr "接近停充温度时自动降低充电电流"
+
+msgid "Temporarily bypass the custom temperature limit"
+msgstr "暂时跳过自定义温度限制"
+
+msgid "Negotiate USB Power Delivery"
+msgstr "协商 USB PD 供电"
+
+msgid "Force a 3 A input limit with a capable source"
+msgstr "使用支持的电源时强制 3A 输入上限"
