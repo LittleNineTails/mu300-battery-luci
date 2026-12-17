@@ -15,9 +15,10 @@ var CSS = `
 .mbatt-nub{width:5px;height:14px;border-radius:0 3px 3px 0;background:currentColor}
 .mbatt-cap{font-size:42px;font-weight:750;line-height:1;font-variant-numeric:tabular-nums}
 .mbatt-now{font-size:.8rem;color:var(--text-muted,var(--text-light,#777));margin-top:3px}
-.mbatt-chart{height:172px;margin-top:6px;position:relative;touch-action:pan-y}
+.mbatt-chart{height:172px;margin-top:6px;position:relative;touch-action:pan-y;user-select:none}
 .mbatt-chart svg{overflow:visible}
-.mbatt-point-tip{position:absolute;z-index:2;pointer-events:none;white-space:nowrap;padding:4px 8px;border-radius:7px;background:var(--surface,var(--background,#171b26));border:1px solid var(--hairline,var(--border,#666));box-shadow:0 2px 10px #0003;font-size:.72rem;font-variant-numeric:tabular-nums}.mbatt-point-tip[hidden]{display:none}
+.mbatt-point-tip{position:absolute;z-index:2;pointer-events:none;white-space:nowrap;padding:4px 8px;border-radius:7px;background:var(--surface,var(--background,#171b26));opacity:.78;border:1px solid var(--hairline,var(--border,#666));box-shadow:0 2px 10px #0002;font-size:.72rem;font-variant-numeric:tabular-nums}.mbatt-point-tip[hidden]{display:none}
+.mbatt-chart.dragging{touch-action:none;cursor:grabbing}
 .mbatt-more{font-size:.78rem}
 .mbatt-more summary{cursor:pointer;color:var(--text-muted,var(--text-light,#777));font-weight:600}
 .mbatt-more table{width:100%;margin-top:6px;border-collapse:collapse}
@@ -145,6 +146,7 @@ return view.extend({
         try { var savedMode = localStorage.getItem('mu300-battery-chart'); if (savedMode === 'bar' || savedMode === 'line') chartMode = savedMode; } catch (e) {}
         var lastLevel = {};
         var selectedPoint = { time: null, locked: false };
+        var chartDragging = false;
         var modeBar = E('button', { class: 'mud-btn' + (chartMode === 'bar' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, _('Bars'));
         var modeLine = E('button', { class: 'mud-btn' + (chartMode === 'line' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, _('Curve'));
         function redrawLevel() { if (lastLevel.history !== undefined) drawLevel(lastLevel.history, lastLevel.cap, lastLevel.current, lastLevel.unplugAt, lastLevel.unplugCap, lastLevel.online); }
@@ -261,6 +263,7 @@ return view.extend({
 
         function drawLevel(historyStr, liveCap, liveCurrent, unplugAt, unplugCap, online) {
             lastLevel = { history: historyStr, cap: liveCap, current: liveCurrent, unplugAt: unplugAt, unplugCap: unplugCap, online: online };
+            if (chartDragging) return;
             while (chart.firstChild) chart.removeChild(chart.firstChild);
             var samples = [];
             if (historyStr) {
@@ -296,14 +299,15 @@ return view.extend({
             var minT = Math.min.apply(null, recent.map(function(s) { return s.t; }));
             var windowSec = Math.min(86400, Math.max(3600, now - minT + 300));
             var startT = now - windowSec;
-            var W = Math.max(300, Math.floor(chart.clientWidth || 600));
+            var W = Math.max(220, Math.floor(chart.clientWidth || 600));
             var H = 172;
             var ns = 'http://www.w3.org/2000/svg';
             var svg = document.createElementNS(ns, 'svg');
             svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
             svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
             svg.style.width = '100%'; svg.style.height = H + 'px'; svg.style.display = 'block';
-            var left = 46, right = W - 12, top = 14, bottom = H - 34;
+            var compact = W < 520;
+            var left = compact ? 30 : 46, right = W - (compact ? 5 : 12), top = 14, bottom = H - 34;
             function line(y) {
                 var e = document.createElementNS(ns, 'line');
                 e.setAttribute('x1', left); e.setAttribute('x2', right);
@@ -314,7 +318,7 @@ return view.extend({
             function text(x, y, t, anchor) {
                 var e = document.createElementNS(ns, 'text');
                 e.setAttribute('x', x); e.setAttribute('y', y);
-                e.setAttribute('font-size', 12);
+                e.setAttribute('font-size', compact ? 10 : 12);
                 e.setAttribute('text-anchor', anchor || 'start');
                 e.style.fill = 'var(--text-muted, var(--text-light, #777))';
                 e.style.fontFamily = 'inherit';
@@ -331,9 +335,9 @@ return view.extend({
                 return d.getHours() + ':00';
             }
             line(top); line((top + bottom) / 2); line(bottom);
-            text(4, top + 4, '100%');
-            text(4, (top + bottom) / 2 + 4, '50%');
-            text(4, bottom + 4, '0%');
+            text(compact ? 0 : 4, top + 4, '100%');
+            text(compact ? 0 : 4, (top + bottom) / 2 + 4, '50%');
+            text(compact ? 0 : 4, bottom + 4, '0%');
             [0, 1 / 3, 2 / 3, 1].forEach(function(f, idx) {
                 var t = startT + f * windowSec;
                 var lx = left + f * (right - left);
@@ -427,16 +431,36 @@ return view.extend({
                 var x = Math.max(left, Math.min(right, (ev.clientX - bounds.left) * W / bounds.width));
                 return nearest(startT + (x - left) / (right - left) * windowSec);
             }
-            svg.addEventListener('pointermove', function(ev) { if (ev.pointerType === 'mouse' && !selectedPoint.locked) showPoint(sampleAtPointer(ev)); });
-            svg.addEventListener('pointerleave', function() { if (!selectedPoint.locked) hidePoint(); });
-            svg.addEventListener('click', function(ev) {
-                var sample = sampleAtPointer(ev);
-                if (selectedPoint.locked && selectedPoint.time === sample.t) {
-                    selectedPoint.locked = false; selectedPoint.time = null; hidePoint();
-                } else {
-                    selectedPoint.locked = true; selectedPoint.time = sample.t; showPoint(sample);
-                }
+            var activePointer = null, startPoint = null, moved = false, wasLocked = false, previousTime = null;
+            svg.addEventListener('pointerdown', function(ev) {
+                if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+                activePointer = ev.pointerId;
+                startPoint = sampleAtPointer(ev);
+                moved = false; wasLocked = selectedPoint.locked; previousTime = selectedPoint.time;
+                selectedPoint.locked = true; selectedPoint.time = startPoint.t;
+                chartDragging = true; chart.classList.add('dragging');
+                svg.setPointerCapture(ev.pointerId);
+                showPoint(startPoint);
             });
+            svg.addEventListener('pointermove', function(ev) {
+                if (activePointer === ev.pointerId) {
+                    var sample = sampleAtPointer(ev);
+                    if (sample.t !== startPoint.t) moved = true;
+                    selectedPoint.time = sample.t; showPoint(sample);
+                } else if (ev.pointerType === 'mouse' && !selectedPoint.locked) showPoint(sampleAtPointer(ev));
+            });
+            svg.addEventListener('pointerleave', function() { if (!selectedPoint.locked && !chartDragging) hidePoint(); });
+            function finishPointer(ev) {
+                if (activePointer !== ev.pointerId) return;
+                if (svg.hasPointerCapture(ev.pointerId)) svg.releasePointerCapture(ev.pointerId);
+                activePointer = null; chartDragging = false; chart.classList.remove('dragging');
+                if (!moved && wasLocked && previousTime === selectedPoint.time) {
+                    selectedPoint.locked = false; selectedPoint.time = null;
+                }
+                redrawLevel();
+            }
+            svg.addEventListener('pointerup', finishPointer);
+            svg.addEventListener('pointercancel', finishPointer);
             if (selectedPoint.locked) showPoint(nearest(selectedPoint.time));
         }
 

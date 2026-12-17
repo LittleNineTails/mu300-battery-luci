@@ -70,8 +70,9 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   `mu300.common.spark` (the same helper as the home page's rate charts).
 - The large chart has 柱状/曲线 buttons and adapts its window to the available history (up to 24 h); charging samples
   are green, other samples blue; its last-event label uses the actual unplug time once recorded.
-- Hover the battery-level chart with a mouse or tap it on a phone to inspect a sample's local time and battery level;
-  tap the same sample again to dismiss the marker. The "last" timestamp is recorded from the charger's `online`
+- Hover the battery-level chart with a mouse, or press and drag with a mouse/finger to scrub sampled local time and
+  battery level. Repeatedly tapping the same sample dismisses the marker. On narrow screens the percentage axis is
+  compact and the tooltip is translucent. The "last" timestamp is recorded from the charger's `online`
   transition from 1 to 0 (within the daemon's 3-second polling interval), not inferred from 100% or current going
   idle. Earlier unplug events are not retroactively fabricated; the first precise timestamp appears after a new
   unplug event while the battery service is running.
