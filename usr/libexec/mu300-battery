@@ -63,14 +63,15 @@ valid_temp() {
     [ "$1" -ge 0 ] && [ "$1" -le 800 ]
 }
 
-# A single implausible sample must not start or stop charging. The raw value
-# remains available to the UI for diagnosing the sensor or driver.
+# The compensated FGU still shows one-sample ~1 C transients when charge
+# current changes. Confirm a change above 0.5 C before using it for smart
+# current or resuming charge; a reading at the stop limit remains immediate.
 filtered_temp() {
     valid_temp "$1" || return 1
     old=$(cat "$RUN/last-temp" 2>/dev/null)
-    if valid_temp "$old" && [ "$1" -lt "$((LIMIT * 10))" ] && [ "$(( $1 > old ? $1 - old : old - $1 ))" -gt 30 ]; then
+    if valid_temp "$old" && [ "$1" -lt "$((LIMIT * 10))" ] && [ "$(( $1 > old ? $1 - old : old - $1 ))" -gt 5 ]; then
         pending=$(cat "$RUN/pending-temp" 2>/dev/null)
-        if ! valid_temp "$pending" || [ "$(( $1 > pending ? $1 - pending : pending - $1 ))" -gt 10 ]; then
+        if ! valid_temp "$pending" || [ "$(( $1 > pending ? $1 - pending : pending - $1 ))" -gt 3 ]; then
             echo "$1" > "$RUN/pending-temp"
             return 1
         fi
