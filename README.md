@@ -14,7 +14,7 @@ charging temperature guard, and a battery parameters page.
 | --- | --- | --- |
 | 内核 | `drivers/power/supply/bq256xx_charger.c`：`u30air_3a` 默认 `true` | 充电电流上限 1.98 A → 3 A；没有这项改动时，插件无法把充电电流提到 3 A |
 | 内核 | `drivers/usb/typec/tcpm/ump9620-tcpc.c`：`UMP9620_SINK_MAX_MA` 3000 | PD 5 V 由请求 2 A 改为 3 A；必须重编并安装 `ump9620-tcpc.ko` |
-| 内核 | `drivers/power/supply/sc27xx_fuel_gauge.c`：U30 Air NTC 电流/地线补偿 | 6.18 主线移植漏掉 5.4 厂商驱动的 `sprd,comp-resistance-mohm` / `sprd,calib-resistance-micro-ohms` 补偿；AirSIM 6.18 Image 已加入，充电时温度读数不再低约 2–3 °C |
+| 内核 | `drivers/power/supply/sc27xx_fuel_gauge.c`：U30 Air NTC 电流/地线补偿（**尚未解决**） | 6.18 主线移植漏掉 5.4 厂商驱动的 `sprd,comp-resistance-mohm` / `sprd,calib-resistance-micro-ohms` 补偿。0039 移植厂商公式后仍有约 1.5 °C 阶跃；0040 再加电池节点 `ir-rc-micro-ohms=20 mΩ`，已构建/安装但**未验证** |
 | 构建 | AirSIM 的 `scripts/charging-3a.py`、`scripts/ntc-compensation.py`、`scripts/prepare-kernel-build.py`、`build.sh`、`dsp-kernel.yml` | 在内核打完 MU-300 补丁后应用；同时保留 `arch/arm64/mm/init.c` 的 DSP 预留 |
 | 插件 | **USB PD** 开关 | 真实调用 `mu300-usb pd on/off`；是独立的 USB-C 模式开关，不受电池总开关的温控逻辑影响 |
 | 插件 | **3A 输入** 开关 | 仅在总开关开启时把 `input_current_limit` 强制为 3 A；关闭该开关或总开关时恢复 2 A；是输入侧备份 |
@@ -23,8 +23,14 @@ charging temperature guard, and a battery parameters page.
 AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包含 DSP 预留、bq 3 A 和 FGU NTC 电流补偿；PD 3 A 的
 `ump9620-tcpc.ko` 在音频产物（`u30air-6.18.67-audio-candidate`）中，需单独安装到 `/lib/modules/<内核版本>/`。
 升级内核时要一起迁移 DSP 预留、上面三个驱动改动、构建脚本和 PD 模块；否则会丢失 DSP 预留、PD 3A、3A 充电或准确的电池温度。
-`CONFIG_FUEL_GAUGE_SC27XX=y`，NTC 补偿是 built-in，必须替换 Image，不能只换 `.ko`。细节见
-[ntc-compensation.md](https://github.com/LittleNineTails/airsim-mu300-6.18/blob/main/docs/ntc-compensation.md)；上游补丁随 [dikeckaan/mu300-linux#584](https://github.com/dikeckaan/mu300-linux/pull/584) 提交。
+`CONFIG_FUEL_GAUGE_SC27XX=y`，NTC 补偿是 built-in，必须替换 Image，不能只换 `.ko`。
+
+**温控已知问题（2026-12-18）**：0039 的厂商电流补偿实测仍有约 1.5 °C 的充电/停充读数阶跃；0040（追加 `ir-rc`
+20 mΩ）已构建并安装，但还没有实机验证。**在 0040 验证通过前，不要把这个温度或基于它的 `LIMIT/RESUME` 温控当作
+已校准。** 交接数据、原始 NTC 日志和下一步测试步骤见 AirSIM
+[ntc-handoff-2026-12-18.md](https://github.com/LittleNineTails/airsim-mu300-6.18/blob/main/docs/ntc-handoff-2026-12-18.md)；
+原理与补丁见 [ntc-compensation.md](https://github.com/LittleNineTails/airsim-mu300-6.18/blob/main/docs/ntc-compensation.md)，
+上游补丁随 [dikeckaan/mu300-linux#584](https://github.com/dikeckaan/mu300-linux/pull/584) 提交。
 
 验证：
 
