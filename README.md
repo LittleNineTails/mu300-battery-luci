@@ -24,7 +24,7 @@ AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包�
 `ump9620-tcpc.ko` 在音频产物（`u30air-6.18.67-audio-candidate`）中，需单独安装到 `/lib/modules/<内核版本>/`。
 升级内核时要一起迁移 DSP 预留、上面三个驱动改动、构建脚本和 PD 模块；否则会丢失 DSP 预留、PD 3A、3A 充电或准确的电池温度。
 `CONFIG_FUEL_GAUGE_SC27XX=y`，NTC 补偿是 built-in，必须替换 Image，不能只换 `.ko`。细节见
-[ntc-compensation.md](https://github.com/LittleNineTails/airsim-mu300-6.18/blob/main/docs/ntc-compensation.md)。
+[ntc-compensation.md](https://github.com/LittleNineTails/airsim-mu300-6.18/blob/main/docs/ntc-compensation.md)；上游补丁随 [dikeckaan/mu300-linux#584](https://github.com/dikeckaan/mu300-linux/pull/584) 提交。
 
 验证：
 
