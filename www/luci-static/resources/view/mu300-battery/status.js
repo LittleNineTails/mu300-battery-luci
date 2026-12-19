@@ -624,7 +624,7 @@ return view.extend({
             if (polling) return;
             polling = true;
             callStatus().then(update).catch(function() {}).then(function() { polling = false; });
-        }, 2000);
+        }, 1000);
 
         return E('div', { class: 'mud' }, [
             E('style', {}, CSS),

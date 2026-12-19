@@ -50,7 +50,7 @@ function start() {
     started = true;
     poll();
     observe();
-    setInterval(poll, 2000);
+    setInterval(poll, 1000);
 }
 
 return baseclass.extend({
