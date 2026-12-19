@@ -14,14 +14,21 @@ charging temperature guard, and a battery parameters page.
 | --- | --- | --- |
 | 内核 | `drivers/power/supply/bq256xx_charger.c`：`u30air_3a` 默认 `true` | 充电电流上限 1.98 A → 3 A；没有这项改动时，插件无法把充电电流提到 3 A |
 | 内核 | `drivers/usb/typec/tcpm/ump9620-tcpc.c`：`UMP9620_SINK_MAX_MA` 3000 | PD 5 V 由请求 2 A 改为 3 A；必须重编并安装 `ump9620-tcpc.ko` |
-| 构建 | AirSIM 的 `scripts/charging-3a.py`、`scripts/prepare-kernel-build.py`、`build.sh`、`dsp-kernel.yml` | 在内核打完 MU-300 补丁后应用；同时保留 `arch/arm64/mm/init.c` 的 DSP 预留 |
+| 内核 | `drivers/power/supply/sc27xx_fuel_gauge.c`：U30 Air NTC 电流/地线补偿 + 切换 settle-hold | 0039/0040 移植厂商电流公式并加 `ir-rc-micro-ohms=20 mΩ`；0041 在 NTC/电流变化时保留最后有效温度 2.5 秒。2026-12-19 在 1.5 A 连续 Fast/N/A 切换中无尖峰，45 °C 停充正常 |
+| 构建 | AirSIM 的 `scripts/charging-3a.py`、`scripts/ntc-compensation.py`、`scripts/ntc-temp-hold.py`、`scripts/prepare-kernel-build.py`、`build.sh`、`dsp-kernel.yml` | 在内核打完 MU-300 补丁后应用；同时保留 `arch/arm64/mm/init.c` 的 DSP 预留 |
 | 插件 | **USB PD** 开关 | 真实调用 `mu300-usb pd on/off`；是独立的 USB-C 模式开关，不受电池总开关的温控逻辑影响 |
 | 插件 | **3A 输入** 开关 | 仅在总开关开启时把 `input_current_limit` 强制为 3 A；关闭该开关或总开关时恢复 2 A；是输入侧备份 |
 | 插件 | 温控限充 | 开启时由插件按停充和恢复温度控制；关闭时交还 `mu300-power` 原生 45/40°C 温控 |
 
-AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包含 bq 3 A 与 DSP 预留；PD 3 A 的
+AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包含 bq 3 A、DSP 预留和 FGU NTC 补偿/切换保护；PD 3 A 的
 `ump9620-tcpc.ko` 在音频产物（`u30air-6.18.67-audio-candidate`）中，需单独安装到 `/lib/modules/<内核版本>/`。
-升级内核时要一起迁移 DSP 预留、上面两个驱动改动、两个构建脚本和 PD 模块；否则会丢失 DSP 预留、PD 3A 或 3A 充电。
+升级内核时要一起迁移 DSP 预留、上面三个驱动改动、构建脚本和 PD 模块；否则会丢失 DSP 预留、PD 3A、3A 充电或稳定的电池温度。
+`CONFIG_FUEL_GAUGE_SC27XX=y`，NTC 补偿是 built-in，必须替换 Image，不能只换 `.ko`。
+
+**2026-12-19 NTC 状态**：0039/0040 解决稳态电流补偿，0041 settle-hold 解决充电/停充切换尖峰；1.5 A 连续
+Fast/N/A 切换测试中报告温度保持 45.0–45.4 °C，45 °C 停充正常。插件自身的 0.5 °C 二次确认保留为第二道保护。
+内核细节与原始日志见 [ntc-fix-2026-12-19.md](https://github.com/LittleNineTails/airsim-mu300-6.18/blob/main/docs/ntc-fix-2026-12-19.md)，
+上游补丁随 [dikeckaan/mu300-linux#584](https://github.com/dikeckaan/mu300-linux/pull/584) 提交。
 
 验证：
 
@@ -45,7 +52,7 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   MU300 home/device card.
 - **Thermal limit (温控限充)**: the plugin controls charging at every configured stop temperature, including the
   default 45 °C. `RESUME` is independently configurable below `LIMIT` (default 40 °C). Invalid temperature readings
-  fail closed; isolated jumps greater than 3 °C are checked against a second sample, while an upward reading at or
+  fail closed; isolated sub-threshold changes greater than 0.5 °C are checked against a second sample, while an upward reading at or
   above the stop threshold stops charging immediately. Raw samples remain in `/run/mu300-battery/history`.
 - **Smart charge current**: optional stepped reduction through the charger's writable `constant_charge_current`
   node within 4 °C of the stop threshold. It never raises current above the value observed when enabled, restores
@@ -62,7 +69,9 @@ Fast → N/A → Fast for eight seconds per phase. Stable Fast samples near 1.05
 were 38.4–38.9 °C and 614–619 mV raw NTC; stable N/A samples near 0 A were
 38.4–38.6 °C and 595–599 mV. The sustained reported temperature step is
 therefore largely gone, but the first samples at switching still reached
-39.7 °C on disabling and 37.4 °C on re-enabling. The plugin now confirms
+39.7 °C on disabling and 37.4 °C on re-enabling. The 0041 kernel settle-hold
+(2026-12-19) removes those single-sample spikes at the kernel output; the
+plugin confirmation remains as a second line of defence. The plugin now confirms
 sub-threshold changes greater than 0.5 °C on a second sample before feeding
 them to smart current or charge resume. A sample at or above the configured
 stop temperature still stops charging immediately. Raw readings remain in the
