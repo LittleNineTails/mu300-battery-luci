@@ -229,6 +229,9 @@ msgstr "智能电流以 60/120 mA 小步进把温度稳定在温控阈值下方 
 msgid "Temporarily bypass the custom temperature limit"
 msgstr "暂时跳过自定义温度限制"
 
+msgid "Temporarily bypass the custom temperature limit; also turns off smart current"
+msgstr "临时绕过自定义温控上限，同时关闭智能电流"
+
 msgid "Negotiate USB Power Delivery"
 msgstr "协商 USB PD 供电"
 

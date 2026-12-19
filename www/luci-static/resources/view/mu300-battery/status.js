@@ -324,7 +324,6 @@ return view.extend({
         });
 
         var controls = E('div', { class: 'mud-card' }, [
-            E('div', { class: 'mbatt-section-label' }, _('Controls')),
             E('div', { class: 'mbatt-switches' }, [
                 masterBtn.row, showBtn.row, thermalBtn.row, smartBtn.row, releaseBtn.row, pdBtn.row, in3Btn.row
             ]),
@@ -640,10 +639,10 @@ return view.extend({
             if (hs.length >= 2) {
                 function series(fn) { return hs.map(fn); }
                 function range(a) { var mn = Math.min.apply(null, a), mx = Math.max.apply(null, a); return [mn, mx]; }
-                var aT = visualSmooth(series(function(p) { return p.temp / 10; }), 6);
-                var aV = visualSmooth(series(function(p) { return p.v / 1000000; }), 6);
-                var aI = visualSmooth(series(function(p) { return p.i / 1000; }), 6);
-                var aP = visualSmooth(series(function(p) { return p.v * p.i / 1000000000000; }), 6);
+                var aT = visualSmooth(series(function(p) { return p.temp / 10; }), 2);
+                var aV = visualSmooth(series(function(p) { return p.v / 1000000; }), 2);
+                var aI = visualSmooth(series(function(p) { return p.i / 1000; }), 2);
+                var aP = visualSmooth(series(function(p) { return p.v * p.i / 1000000000000; }), 2);
                 var rT = range(aT), rV = range(aV);
                 spTemp.style.color = tempColor(isNum(dt) ? dt / 10 : 45);
                 spVolt.style.color = 'var(--info,#0ea5e9)';
