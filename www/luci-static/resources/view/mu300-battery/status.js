@@ -388,30 +388,36 @@ return view.extend({
             var barSamples = [], barRects = [];
             if (chartMode === 'bar') {
                 var bucketSec = windowSec <= 7200 ? 300 : windowSec <= 43200 ? 1800 : 3600;
-                var bucketCount = Math.max(1, Math.ceil(windowSec / bucketSec));
+                /* Bucket by absolute epoch time, not by an offset from the moving window start.
+                   Otherwise a selected bar's timestamp falls into the previous bucket on the next
+                   redraw and the highlight jumps back one bar. */
+                var firstBucket = Math.floor(startT / bucketSec);
+                var lastBucket = Math.floor(now / bucketSec);
                 var slots = {};
                 recent.forEach(function(s) {
-                    var idx = Math.floor((s.t - startT) / bucketSec);
-                    if (idx < 0) idx = 0;
-                    if (idx >= bucketCount) idx = bucketCount - 1;
+                    var idx = Math.floor(s.t / bucketSec);
+                    if (idx < firstBucket || idx > lastBucket) return;
                     var b = slots[idx] || (slots[idx] = { cap: s.cap, chg: false });
                     b.cap = s.cap;
                     if (s.i > 20000) b.chg = true;
                 });
-                var slotW = (right - left) / bucketCount;
+                var slotW = (right - left) * bucketSec / windowSec;
                 var bw = Math.max(2, slotW * 0.62);
                 Object.keys(slots).forEach(function(key) {
                     var s = slots[key];
+                    var bt = Number(key) * bucketSec;
                     var cap = Math.max(0, Math.min(100, s.cap));
-                    var x = left + Number(key) * slotW + (slotW - bw) / 2;
+                    var x = left + (bt - startT) / windowSec * (right - left) + (slotW - bw) / 2;
+                    var xl = Math.max(left, x), xr = Math.min(right, x + bw);
+                    if (xr - xl < 1) return;
                     var y = bottom - cap / 100 * (bottom - top);
                     var rect = document.createElementNS(ns, 'rect');
-                    rect.setAttribute('x', x.toFixed(1)); rect.setAttribute('y', y.toFixed(1));
-                    rect.setAttribute('width', bw.toFixed(1)); rect.setAttribute('height', Math.max(1, bottom - y).toFixed(1));
+                    rect.setAttribute('x', xl.toFixed(1)); rect.setAttribute('y', y.toFixed(1));
+                    rect.setAttribute('width', (xr - xl).toFixed(1)); rect.setAttribute('height', Math.max(1, bottom - y).toFixed(1));
                     rect.setAttribute('rx', 2.5);
                     rect.style.fill = s.chg ? 'var(--success,#2FBF71)' : 'var(--brand,var(--primary,#2f7bf6))';
                     svg.appendChild(rect);
-                    barSamples.push({ t: startT + Number(key) * bucketSec, cap: s.cap, end: Math.min(now, startT + (Number(key) + 1) * bucketSec) });
+                    barSamples.push({ t: bt, cap: s.cap, end: Math.min(now, bt + bucketSec) });
                     barRects.push(rect);
                 });
             } else {
