@@ -11,7 +11,8 @@ function paint() {
     var host = document.getElementById('mud-temps');
     if (!host) return;
     var span = host.querySelector('.mu300-batt-temp');
-    var show = state.master && state.show_temp && typeof state.temp === 'number';
+    var shown = (typeof state.display_temp === 'number') ? state.display_temp : state.temp;
+    var show = state.master && state.show_temp && typeof shown === 'number';
     if (!show) {
         if (span && span.parentNode) span.parentNode.removeChild(span);
         return;
@@ -21,7 +22,7 @@ function paint() {
         span.className = 'mu300-batt-temp';
         host.appendChild(span);
     }
-    var t = state.temp / 10;
+    var t = shown / 10;
     span.style.color = M.qCol(t >= 50 ? 'poor' : t >= 45 ? 'fair' : 'good');
     var text = _('Battery') + ' ' + t.toFixed(1) + '°C';
     if (span.textContent !== text) span.textContent = text;

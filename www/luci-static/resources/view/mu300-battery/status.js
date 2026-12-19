@@ -575,8 +575,9 @@ return view.extend({
                 est = fmtTime(estH);
             }
             timeEl.textContent = (isNum(x.current_now) && x.current_now > 20000 ? _('About %s to full') : _('About %s available')).format(est);
-            tTemp.textContent = isNum(x.temp) ? (x.temp / 10).toFixed(1) + ' °C' : '--';
-            if (isNum(x.temp)) tTemp.style.color = tempColor(x.temp / 10);
+            var dt = isNum(x.display_temp) ? x.display_temp : x.temp;
+            tTemp.textContent = isNum(dt) ? (dt / 10).toFixed(1) + ' °C' : '--';
+            if (isNum(dt)) tTemp.style.color = tempColor(dt / 10);
             tVolt.textContent = isNum(x.voltage_now) ? (x.voltage_now / 1000000).toFixed(3) + ' V' : '--';
             tCur.textContent = isNum(x.current_now) ? (x.current_now / 1000).toFixed(0) + ' mA' : '--';
             var chargingNow = isNum(x.current_now) && x.current_now > 20000;
@@ -606,7 +607,7 @@ return view.extend({
                 var aI = series(function(p) { return p.i / 1000; });
                 var aP = series(function(p) { return p.v * p.i / 1000000000000; });
                 var rT = range(aT), rV = range(aV);
-                spTemp.style.color = tempColor(isNum(x.temp) ? x.temp / 10 : 45);
+                spTemp.style.color = tempColor(isNum(dt) ? dt / 10 : 45);
                 spVolt.style.color = 'var(--info,#0ea5e9)';
                 M.spark(spTemp, aT, rT[0] - 0.3, rT[1] + 0.3, aT.length);
                 M.spark(spVolt, aV, rV[0] - 0.01, rV[1] + 0.01, aV.length);
