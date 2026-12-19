@@ -303,7 +303,7 @@ return view.extend({
                 limit, E('span', { style: 'font-size:.78rem;color:var(--text-muted,var(--text-light,#777))' }, _('°C (20–80, default 45)')), limitBtn
             ]),
             E('div', { class: 'mbatt-threshold' }, [E('span', {}, _('Resume charging at')), resume, E('span', {}, _('°C (below stop temperature)'))]),
-            E('div', { class: 'mud-note' }, _('Smart current aims for 0.5-0.2 C below the thermal threshold with 60/120 mA current steps and keeps charging even above it; it stops only after the control temperature stays at least 2 C over the threshold for 5 minutes with current already at the 60 mA minimum and no cooling trend. The resume temperature is used only when smart current is off.')),
+            E('div', { class: 'mud-note' }, _('Smart current aims 0.5-0.2 C below the thermal limit. It changes its target in 10 mA steps and waits for the temperature response (15 s after a real current change), so a single over-temperature reading does not collapse the current to the minimum. It keeps charging beyond the limit; it stops only after the control temperature stays at least 2 C above the limit for 5 minutes at the minimum current with no cooling trend. The charger hardware quantizes the physical current to its own steps; the resume temperature is used only when smart current is off.')),
             E('div', { class: 'mud-note' }, _('USB PD calls mu300-usb pd. With a kernel carrying the PD 3A and 3A-charging patches this 3A input switch is usually not needed; it is a backup that forces a 3 A input-current limit (master on, capable source, may exceed the PD/BC1.2 negotiated value). On a stock kernel the driver still caps charge current at 1.98 A.'))
         ]);
 

@@ -140,32 +140,64 @@ smart_current() {
     ctrl=$control_temp
     valid_temp "$ctrl" || ctrl=$effective_temp
     valid_temp "$ctrl" || return 0
-    # Keep the target about 0.2-0.5 C below LIMIT.  LIMIT+0.5 is the hard
-    # ceiling in the guard; the intermediate gap is intentionally smooth.
+    now=$(date +%s)
+
+    # The charger current register is quantized by the chip (on the U30 Air's
+    # SGM41511 it is a 60 mA step).  "10 mA" below is the target step of the
+    # controller; the physical current still lands on the charger's steps.
+    # Remember real measured current changes so a rapid series of 10 mA
+    # targets cannot collapse the current before the temperature has reacted.
+    prev_actual=$(cat "$RUN/smart-last-actual" 2>/dev/null)
+    case $prev_actual in
+        ''|*[!0-9]*)
+            printf '%s\n' "$actual" > "$RUN/smart-last-actual"
+            echo 0 > "$RUN/smart-last-actual-ts" ;;
+        *)
+            delta=$((actual - prev_actual))
+            [ "$delta" -ge 0 ] || delta=$((-delta))
+            if [ "$delta" -gt 30000 ]; then
+                printf '%s\n' "$now" > "$RUN/smart-last-actual-ts"
+            fi
+            printf '%s\n' "$actual" > "$RUN/smart-last-actual" ;;
+    esac
+    last_actual_change=$(cat "$RUN/smart-last-actual-ts" 2>/dev/null)
+    case $last_actual_change in ''|*[!0-9]*) last_actual_change=0 ;; esac
+
+    # A falling control temperature means the previous step is still working;
+    # do not take another step in the same direction until the trend settles.
+    prev_ctrl=$(cat "$RUN/smart-prev-temp" 2>/dev/null)
+    case $prev_ctrl in ''|*[!0-9]*) prev_ctrl=$ctrl ;; esac
+
+    # Keep the target band just below LIMIT.  The old 60/120 mA bang-bang
+    # could wind down to the minimum before the thermal response arrived;
+    # this controller takes 10 mA steps and waits for the response.
     low=$((LIMIT * 10 - 5)); high=$((LIMIT * 10 - 2))
     target=$current
     if [ "$ctrl" -lt "$low" ]; then
-        step=60000
-        [ $((low - ctrl)) -ge 5 ] && step=120000
-        target=$((current + step))
-    elif [ "$ctrl" -gt "$high" ]; then
-        step=60000
-        [ $((ctrl - high)) -ge 5 ] && step=120000
-        # The constant-current register may sit well above the current that
-        # the input source/charger actually delivers (e.g. 3 A requested,
-        # 1.7 A into the pack).  Start from the measured pack current so a
-        # 60/120 mA step is a real current step instead of a no-op.
-        base=$current
-        if [ "$actual" -gt 0 ] && [ "$current" -gt $((actual + 120000)) ]; then
-            base=$actual
+        # Spend the step only while the temperature is not still climbing.
+        if [ "$ctrl" -le "$prev_ctrl" ]; then
+            target=$((current + 10000))
         fi
-        target=$((base - step))
+    elif [ "$ctrl" -gt "$high" ]; then
+        # After a real charger-current change, let the battery react before
+        # asking for another reduction.  A falling temperature is progress.
+        if [ "$ctrl" -ge "$prev_ctrl" ] && [ $((now - last_actual_change)) -ge 15 ]; then
+            if [ "$actual" -gt 0 ] && [ "$current" -gt $((actual + 10000)) ]; then
+                # The charger request is far above the measured pack current
+                # (CV, input or charge-stage limit).  Bring the request close
+                # to the measured current first without lowering the pack
+                # current (the 10 mA headroom keeps the request above it).
+                target=$((actual + 10000))
+            else
+                target=$((current - 10000))
+            fi
+        fi
     fi
-    # 60 mA is the BQ2560x ICHG register step; keep at least that small
-    # continuous charge current rather than stopping for a small overtemp.
+    echo "$ctrl" > "$RUN/smart-prev-temp"
+
     [ "$target" -ge 60000 ] || target=60000
     [ "$target" -le "$max" ] || target=$max
-    target=$((target / 60000 * 60000))
+    target=$((target / 10000 * 10000))
     [ "$target" -ge 60000 ] || target=60000
     [ "$target" -le "$max" ] || target=$max
     [ "$target" = "$current" ] || echo "$target" > "$CH/constant_charge_current" 2>/dev/null
@@ -175,7 +207,7 @@ restore_current() {
     if [ -f "$RUN/smart-original" ] && [ -n "$CH" ] && [ -w "$CH/constant_charge_current" ]; then
         cat "$RUN/smart-original" > "$CH/constant_charge_current" 2>/dev/null
     fi
-    rm -f "$RUN/smart-original" "$RUN/smart-control-temp" "$RUN/smart-control-ts" "$RUN/smart-over-since" "$RUN/smart-over-temp"
+    rm -f "$RUN/smart-original" "$RUN/smart-control-temp" "$RUN/smart-control-ts" "$RUN/smart-over-since" "$RUN/smart-over-temp" "$RUN/smart-prev-temp" "$RUN/smart-last-actual" "$RUN/smart-last-actual-ts"
 }
 
 daemon() {

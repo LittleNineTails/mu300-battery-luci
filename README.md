@@ -37,7 +37,7 @@ AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包�
 历史温度重采样为每 3 秒最多变化 0.1 °C，并把 `temp`/`display_temp` 返回为显示值；原始 FGU 值仍可通过
 `temp_raw` 和 `/run/mu300-battery/history` 文件读取。**热保护和 smart current 仍使用原始 kernel temp，
 不受显示限速影响**。页面需要刷新后生效。
-为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v6.js`；从菜单重新进入电池页即可加载新视图。
+为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v7.js`；从菜单重新进入电池页即可加载新视图。
 
 验证：
 
@@ -63,16 +63,23 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   (default 45/40 °C). With smart current on, charging is kept on and regulated by the smooth controller below;
   `RESUME` is only used when smart current is off. Invalid readings fail closed; the guard never raises current
   above the snapshot taken when smart control was enabled. Raw samples remain in `/run/mu300-battery/history`.
-- **Smart charge current**: optional smooth thermal controller through the charger's `constant_charge_current`.
-  It aims for the band **LIMIT−0.5 … LIMIT−0.2 °C** (for 47 °C: 46.5–46.8 °C), adjusting the measured pack current
-  in **60/120 mA steps every 3 s** instead of switching charging on/off. It keeps charging even above the
-  threshold, down to a **60 mA minimum**. It only stops after the control temperature stays at least **2.0 °C
-  above LIMIT for 5 minutes** with current already at the 60 mA minimum and without a 0.5 °C cooling trend; it
-  resumes below LIMIT−0.5 °C. The controller uses a rate-limited control temperature (at most 0.1 °C per 3 s) and
-  the measured pack current, so NTC/current transients do not trigger large current steps. Disabling smart control
-  restores the original current. With 3A input off, smart charging requests at most the stock bq256xx ceiling of
-  1.98 A; with it on, at most 3 A. The input limit and original charge-current limit may further reduce that
-  ceiling. Disabling custom thermal control automatically persists `SMART=0`.
+- **Smart charge current**: optional gradual thermal controller through the charger's `constant_charge_current`.
+  It aims for the band **LIMIT−0.5 … LIMIT−0.2 °C** (for 47 °C: 46.5–46.8 °C) and moves its **target in 10 mA
+  steps**. After a real measured current change it waits **15 s** for the temperature response, and it holds while
+  the control temperature is still moving toward the band, so a single over-temperature reading does not wind the
+  current down to the minimum. It keeps charging even above the limit, down to a **60 mA minimum**, and only stops
+  after the control temperature stays at least **2.0 °C above LIMIT for 5 minutes** with current already at the
+  minimum and without a 0.5 °C cooling trend; it resumes below LIMIT−0.5 °C. The controller uses a rate-limited
+  control temperature (at most 0.1 °C per 3 s) and measured pack current. Disabling smart control restores the
+  original current. With 3A input off, smart charging requests at most the stock bq256xx ceiling of 1.98 A; with it
+  on, at most 3 A. The input limit and original charge-current limit may further reduce that ceiling. Disabling
+  custom thermal control automatically persists `SMART=0`.
+  - **Physical current resolution**: the charger IC quantizes the current; the U30 Air's SGM41511 (BQ25601 class)
+    uses 60 mA per ICHG step, and the SGM41513 alternative has 10/20/30/60/120 mA steps depending on the range.
+    The 10 mA above is the controller target step, not a guarantee of 10 mA of physical current. On the U30 Air,
+    an actual current change therefore still lands on a 60 mA hardware boundary (a 10 mA target step that does not
+    cross a boundary changes only the request, not the physical current). Getting true 10 mA averaging would require
+    modulating the charger between adjacent hardware steps (PWM), which this controller deliberately does not do.
 - **Release thermal limit (解除温控限制)**: temporarily bypasses the custom thermal guard. Turning it on forces
   `SMART=0`; the smart-current switch is greyed out and cannot be enabled until release is turned off. The release
   switch itself is amber while on (never green) and turns red when the displayed battery temperature reaches the
@@ -81,14 +88,24 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
 ### Smart thermal controller (2026-12-19)
 
 With `SMART=1`, `LIMIT` is not an on/off trip point. The daemon tracks a rate-limited control temperature
-(at most 0.1 °C per 3 s) and the actual pack current (`sc27xx-fgu/current_now`). It steps the charger's current
-limit by 60 mA (120 mA when more than 0.5 °C from the target band) and uses the actual pack current as the base
-when the requested setpoint is above what the source/charger actually delivers, so each step is a real small
-current change. The target band is `LIMIT−0.5..LIMIT−0.2 °C`. Charging continues at the 60 mA minimum even above
-the threshold. A stop is allowed only after the control temperature is at least 2.0 °C above `LIMIT` for five
-minutes with the current at that minimum and no 0.5 °C cooling progress; recovery is below `LIMIT−0.5 °C`. The
-normal stop/resume pair (`RESUME`) is kept for `SMART=0`. In the example `LIMIT=47`, the controller aims for
-46.5–46.8 °C and keeps charging at low current through normal excursions.
+(at most 0.1 °C per 3 s) and the actual pack current (`sc27xx-fgu/current_now`). The target band is
+`LIMIT−0.5..LIMIT−0.2 °C`. The controller changes its target in 10 mA steps, waits 15 s after an actual measured
+current change for the temperature response, and pauses while the control temperature is already moving toward
+the band. When the charger request is far above the measured pack current (CV, input or charge-stage limit) it
+first aligns the request to the measured current plus 10 mA without lowering the pack current; the next step is
+the 10 mA reduction. The current therefore no longer winds down to the 60 mA minimum on a single over-temperature
+reading. Charging continues at the 60 mA minimum even above the threshold. A stop is allowed only after the control
+temperature is at least 2.0 °C above `LIMIT` for five minutes with the current at that minimum and no 0.5 °C
+cooling progress; recovery is below `LIMIT−0.5 °C`. The normal stop/resume pair (`RESUME`) is kept for `SMART=0`.
+In the example `LIMIT=47`, the controller aims for 46.5–46.8 °C and keeps charging at low current through normal
+excursions.
+
+The charger's current register is the limiting hardware: the U30 Air's SGM41511 (BQ25601 class) has a 60 mA
+fast-charge step, and the SGM41513 option has 10/20/30/60/120 mA steps only within separate ranges. The 10 mA is
+therefore the software **target** step. Above the low-current ranges the physical current still lands on a
+hardware step; a target step that does not cross a code boundary changes only the request. True 10 mA average
+current would require modulating the charger between adjacent hardware levels (PWM), which this controller does
+not do.
 
 ### 2026-12-18 FGU temperature transition check
 

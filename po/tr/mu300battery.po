@@ -192,3 +192,6 @@ msgstr "°C (20–80, varsayılan 45)"
 
 msgid "Manage MU300 battery"
 msgstr "MU300 bataryasını yönet"
+
+msgid "Smart current aims 0.5-0.2 C below the thermal limit. It changes its target in 10 mA steps and waits for the temperature response (15 s after a real current change), so a single over-temperature reading does not collapse the current to the minimum. It keeps charging beyond the limit; it stops only after the control temperature stays at least 2 C above the limit for 5 minutes at the minimum current with no cooling trend. The charger hardware quantizes the physical current to its own steps; the resume temperature is used only when smart current is off."
+msgstr "Akıllı akım, termal sınırın 0.5-0.2 C altını hedefler. Hedefini 10 mA adımlarla değiştirir ve gerçek akım değiştikten sonra sıcaklığın tepkisini 15 saniye bekler; bu nedenle tek bir aşırı sıcaklık okuması akımı anında en düşüğe düşürmez. Sınırın üzerinde de şarj etmeye devam eder; yalnızca kontrol sıcaklığı en az 5 dakika boyunca sınırın 2 C üzerinde kalırsa, akım en düşükteyken ve soğuma eğilimi yoksa durur. Şarj donanımı fiziksel akımı kendi donanım adımlarına yuvarlar; devam sıcaklığı yalnızca akıllı akım kapalıyken kullanılır."

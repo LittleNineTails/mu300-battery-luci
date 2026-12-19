@@ -14,11 +14,16 @@ cp etc/init.d/mu300-battery /etc/init.d/mu300-battery
 cp usr/share/luci/menu.d/luci-app-mu300-battery.json /usr/share/luci/menu.d/
 cp usr/share/rpcd/acl.d/luci-app-mu300-battery.json /usr/share/rpcd/acl.d/
 cp www/luci-static/resources/view/mu300-battery/status.js /www/luci-static/resources/view/mu300-battery/
+for f in www/luci-static/resources/view/mu300-battery/status-v*.js; do
+  [ -f "$f" ] || continue
+  cp "$f" /www/luci-static/resources/view/mu300-battery/
+done
 cp www/luci-static/resources/view/status/include/06_mu300_battery.js /www/luci-static/resources/view/status/include/
 for f in usr/lib/lua/luci/i18n/mu300battery.*.lmo; do [ -f "$f" ] || continue; cp "$f" /usr/lib/lua/luci/i18n/; done
 chmod 755 /usr/libexec/mu300-battery /usr/libexec/rpcd/mu300battery /etc/init.d/mu300-battery
 chmod 644 /usr/share/luci/menu.d/luci-app-mu300-battery.json /usr/share/rpcd/acl.d/luci-app-mu300-battery.json \
-  /www/luci-static/resources/view/mu300-battery/status.js /www/luci-static/resources/view/status/include/06_mu300_battery.js
+  /www/luci-static/resources/view/mu300-battery/status.js /www/luci-static/resources/view/mu300-battery/status-v*.js \
+  /www/luci-static/resources/view/status/include/06_mu300_battery.js
 # hook the dashboard battery card (kept as a small insertion; backup for uninstall)
 H=/www/luci-static/resources/view/mu300/home.js
 B=/usr/lib/mu300/home.js.before-battery-luci
