@@ -220,6 +220,12 @@ msgstr "按自定义温度停充和复充；关闭后由系统原生温控接管
 msgid "Reduce current near the stop temperature"
 msgstr "接近停充温度时自动降低充电电流"
 
+msgid "Hold below the thermal threshold with small current steps; keep charging at low current if needed"
+msgstr "用小幅电流步进稳定在温控阈值下方，必要时以低电流继续充电"
+
+msgid "Smart current aims for 0.5-0.2 C below the thermal threshold with 60/120 mA current steps and keeps charging even above it; it stops only after the control temperature stays at least 2 C over the threshold for 5 minutes with current already at the 60 mA minimum and no cooling trend. The resume temperature is used only when smart current is off."
+msgstr "智能电流以 60/120 mA 小步进把温度稳定在温控阈值下方 0.5～0.2 °C，即使超过阈值也继续充电；只有控制温度比阈值高至少 2 °C 持续 5 分钟、电流已降至最低 60 mA 且没有下降趋势时才停充。恢复温度仅在智能电流关闭时使用。"
+
 msgid "Temporarily bypass the custom temperature limit"
 msgstr "暂时跳过自定义温度限制"
 

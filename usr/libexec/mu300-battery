@@ -11,6 +11,7 @@ BAT=/sys/class/power_supply/sc27xx-fgu
 load() {
     . "$CONF" 2>/dev/null || true
     MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}
+    [ "$RELEASE" = 1 ] && SMART=0
 }
 
 charger() {
@@ -81,6 +82,43 @@ filtered_temp() {
     return 0
 }
 
+# Slow control temperature for smart mode.  Raw/effective temp still controls
+# the hard ceiling, but current steps use this smooth value so a small NTC
+# current transient does not immediately drive another current step.
+update_smart_temp() {
+    now=$(date +%s)
+    old=$(cat "$RUN/smart-control-temp" 2>/dev/null)
+    old_ts=$(cat "$RUN/smart-control-ts" 2>/dev/null)
+    if ! valid_temp "$old"; then
+        echo "$1" > "$RUN/smart-control-temp" 2>/dev/null
+        echo "$now" > "$RUN/smart-control-ts" 2>/dev/null
+        echo "$1"
+        return
+    fi
+    case $old_ts in ''|*[!0-9]*) old_ts=$now ;; esac
+    if [ "$1" -eq "$old" ]; then
+        echo "$now" > "$RUN/smart-control-ts" 2>/dev/null
+        echo "$old"
+        return
+    fi
+    elapsed=$((now - old_ts))
+    [ "$elapsed" -ge 0 ] || elapsed=0
+    allowed=$((elapsed / 3))
+    value=$old
+    if [ "$allowed" -gt 0 ]; then
+        if [ "$1" -gt "$old" ]; then
+            value=$((old + allowed))
+            [ "$value" -le "$1" ] || value=$1
+        else
+            value=$((old - allowed))
+            [ "$value" -ge "$1" ] || value=$1
+        fi
+        echo "$value" > "$RUN/smart-control-temp" 2>/dev/null
+        echo "$now" > "$RUN/smart-control-ts" 2>/dev/null
+    fi
+    echo "$value"
+}
+
 smart_current() {
     [ -n "$CH" ] && [ -w "$CH/constant_charge_current" ] || return 0
     max=$(cat "$RUN/smart-original" 2>/dev/null)
@@ -95,21 +133,41 @@ smart_current() {
     [ "$max" -le "$ceiling" ] || max=$ceiling
     input_limit=$(cat "$CH/input_current_limit" 2>/dev/null)
     case $input_limit in ''|*[!0-9]*) ;; *) if [ "$input_limit" -ge 500000 ]; then [ "$max" -le "$input_limit" ] || max=$input_limit; fi ;; esac
-    # Temperatures are tenths of a degree. Reduce current in steps as the
-    # battery approaches the stop threshold; recover slowly after cooling.
-    gap=$((LIMIT * 10 - effective_temp))
-    if [ "$gap" -le 10 ]; then target=$((max / 4))
-    elif [ "$gap" -le 20 ]; then target=$((max / 2))
-    elif [ "$gap" -le 40 ]; then target=$((max * 3 / 4))
-    else target=$max; fi
-    [ "$target" -ge 500000 ] || target=500000
-    [ "$target" -le "$max" ] || target=$max
     current=$(cat "$CH/constant_charge_current" 2>/dev/null)
     case $current in ''|*[!0-9]*) return 0 ;; esac
-    if [ "$target" -gt "$current" ]; then
-        target=$((current + 250000))
-        [ "$target" -le "$max" ] || target=$max
+    actual=$curr
+    case $actual in ''|*[!0-9-]*) actual=$current ;; esac
+    ctrl=$control_temp
+    valid_temp "$ctrl" || ctrl=$effective_temp
+    valid_temp "$ctrl" || return 0
+    # Keep the target about 0.2-0.5 C below LIMIT.  LIMIT+0.5 is the hard
+    # ceiling in the guard; the intermediate gap is intentionally smooth.
+    low=$((LIMIT * 10 - 5)); high=$((LIMIT * 10 - 2))
+    target=$current
+    if [ "$ctrl" -lt "$low" ]; then
+        step=60000
+        [ $((low - ctrl)) -ge 5 ] && step=120000
+        target=$((current + step))
+    elif [ "$ctrl" -gt "$high" ]; then
+        step=60000
+        [ $((ctrl - high)) -ge 5 ] && step=120000
+        # The constant-current register may sit well above the current that
+        # the input source/charger actually delivers (e.g. 3 A requested,
+        # 1.7 A into the pack).  Start from the measured pack current so a
+        # 60/120 mA step is a real current step instead of a no-op.
+        base=$current
+        if [ "$actual" -gt 0 ] && [ "$current" -gt $((actual + 120000)) ]; then
+            base=$actual
+        fi
+        target=$((base - step))
     fi
+    # 60 mA is the BQ2560x ICHG register step; keep at least that small
+    # continuous charge current rather than stopping for a small overtemp.
+    [ "$target" -ge 60000 ] || target=60000
+    [ "$target" -le "$max" ] || target=$max
+    target=$((target / 60000 * 60000))
+    [ "$target" -ge 60000 ] || target=60000
+    [ "$target" -le "$max" ] || target=$max
     [ "$target" = "$current" ] || echo "$target" > "$CH/constant_charge_current" 2>/dev/null
 }
 
@@ -117,7 +175,7 @@ restore_current() {
     if [ -f "$RUN/smart-original" ] && [ -n "$CH" ] && [ -w "$CH/constant_charge_current" ]; then
         cat "$RUN/smart-original" > "$CH/constant_charge_current" 2>/dev/null
     fi
-    rm -f "$RUN/smart-original"
+    rm -f "$RUN/smart-original" "$RUN/smart-control-temp" "$RUN/smart-control-ts" "$RUN/smart-over-since" "$RUN/smart-over-temp"
 }
 
 daemon() {
@@ -188,17 +246,62 @@ daemon() {
                 lim=$((LIMIT * 10)); res=$((RESUME * 10))
                 if filtered_temp "$temp"; then
                     effective_temp=$temp
+                else
+                    effective_temp=$(cat "$RUN/last-temp" 2>/dev/null)
+                fi
+                if [ "$SMART" = 1 ]; then
+                    # Smart mode keeps charging even above LIMIT.  Current is
+                    # reduced down to the 60 mA minimum.  Only a sustained
+                    # severe excursion (control temp >= LIMIT+2.0 C for 5 min
+                    # at minimum current, without a 0.5 C cooling trend) is
+                    # allowed to stop charging.  After such a stop it recovers
+                    # when the control temp is back below LIMIT-0.5 C.
+                    low=$((lim - 5)); severe=$((lim + 20))
+                    if valid_temp "$effective_temp"; then
+                        control_temp=$(update_smart_temp "$effective_temp")
+                        setpoint=$(cat "$CH/constant_charge_current" 2>/dev/null)
+                        case $setpoint in ''|*[!0-9]*) setpoint=3000000 ;; esac
+                        if [ "$control_temp" -ge "$severe" ] && [ "$setpoint" -le 60000 ]; then
+                            now=$(date +%s)
+                            since=$(cat "$RUN/smart-over-since" 2>/dev/null)
+                            start_temp=$(cat "$RUN/smart-over-temp" 2>/dev/null)
+                            case $since in ''|*[!0-9]*) since=$now; echo "$since" > "$RUN/smart-over-since" ;; esac
+                            if ! valid_temp "$start_temp"; then
+                                start_temp=$control_temp
+                                echo "$start_temp" > "$RUN/smart-over-temp"
+                            fi
+                            if [ "$control_temp" -le $((start_temp - 5)) ]; then
+                                # Current reduction is making progress; restart
+                                # the sustained-overtemp timer.
+                                echo "$now" > "$RUN/smart-over-since"
+                                echo "$control_temp" > "$RUN/smart-over-temp"
+                            elif [ $((now - since)) -ge 300 ]; then
+                                : > "$RUN/we-off"
+                                rm -f "$RUN/smart-over-since" "$RUN/smart-over-temp"
+                            fi
+                        else
+                            rm -f "$RUN/smart-over-since" "$RUN/smart-over-temp"
+                        fi
+                        if [ -f "$RUN/we-off" ]; then
+                            if [ "$control_temp" -le "$low" ]; then
+                                want=Fast
+                                rm -f "$RUN/we-off"
+                            else
+                                want=N/A
+                            fi
+                        else
+                            want=Fast
+                        fi
+                    else
+                        want=N/A
+                    fi
+                elif valid_temp "$effective_temp"; then
                     if [ "$effective_temp" -ge "$lim" ]; then want=N/A
                     elif [ "$effective_temp" -le "$res" ]; then want=Fast
                     else [ -f "$RUN/we-off" ] && want=N/A || want=Fast
                     fi
                 else
-                    effective_temp=$(cat "$RUN/last-temp" 2>/dev/null)
-                    if valid_temp "$effective_temp"; then
-                        if [ "$effective_temp" -ge "$lim" ] || [ -f "$RUN/we-off" ]; then want=N/A; fi
-                    else
-                        want=N/A
-                    fi
+                    want=N/A
                 fi
             fi
             if [ "$want" = N/A ]; then
@@ -208,8 +311,10 @@ daemon() {
                 write_type Fast
                 rm -f "$RUN/we-off"
             fi
-            if [ "$SMART" = 1 ] && [ "$THERMAL" = 1 ] && [ "$RELEASE" != 1 ] && valid_temp "$effective_temp"; then
-                smart_current
+            if [ "$SMART" = 1 ] && [ "$THERMAL" = 1 ] && [ "$RELEASE" != 1 ]; then
+                if valid_temp "$effective_temp" && [ "$want" = Fast ]; then
+                    smart_current
+                fi
             else
                 restore_current
             fi

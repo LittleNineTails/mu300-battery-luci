@@ -59,16 +59,34 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   The separate **USB PD** switch remains an independent USB-C mode control.
 - **Show battery temperature on the dashboard (在设备详情页显示电池温度)**: appends `· 43.9 °C` to the battery line of the
   MU300 home/device card.
-- **Thermal limit (温控限充)**: the plugin controls charging at every configured stop temperature, including the
-  default 45 °C. `RESUME` is independently configurable below `LIMIT` (default 40 °C). Invalid temperature readings
-  fail closed; isolated sub-threshold changes greater than 0.5 °C are checked against a second sample, while an upward reading at or
-  above the stop threshold stops charging immediately. Raw samples remain in `/run/mu300-battery/history`.
-- **Smart charge current**: optional stepped reduction through the charger's writable `constant_charge_current`
-  node within 4 °C of the stop threshold. It never raises current above the value observed when enabled, restores
-  that value when disabled, and cannot override the charger or PD source limits. Disabling custom thermal control
-  automatically persists `SMART=0`; the switch stays disabled until custom thermal control is enabled again.
-  With 3A input off, smart charging requests at most the stock bq256xx ceiling of 1.98 A; with it on, at most 3 A. The current input limit and
-  original charge-current limit may further reduce that ceiling.
+- **Thermal limit (温控限充)**: with smart current off, charging hard-stops at `LIMIT` and resumes at `RESUME`
+  (default 45/40 °C). With smart current on, charging is kept on and regulated by the smooth controller below;
+  `RESUME` is only used when smart current is off. Invalid readings fail closed; the guard never raises current
+  above the snapshot taken when smart control was enabled. Raw samples remain in `/run/mu300-battery/history`.
+- **Smart charge current**: optional smooth thermal controller through the charger's `constant_charge_current`.
+  It aims for the band **LIMIT−0.5 … LIMIT−0.2 °C** (for 47 °C: 46.5–46.8 °C), adjusting the measured pack current
+  in **60/120 mA steps every 3 s** instead of switching charging on/off. It keeps charging even above the
+  threshold, down to a **60 mA minimum**. It only stops after the control temperature stays at least **2.0 °C
+  above LIMIT for 5 minutes** with current already at the 60 mA minimum and without a 0.5 °C cooling trend; it
+  resumes below LIMIT−0.5 °C. The controller uses a rate-limited control temperature (at most 0.1 °C per 3 s) and
+  the measured pack current, so NTC/current transients do not trigger large current steps. Disabling smart control
+  restores the original current. With 3A input off, smart charging requests at most the stock bq256xx ceiling of
+  1.98 A; with it on, at most 3 A. The input limit and original charge-current limit may further reduce that
+  ceiling. Disabling custom thermal control automatically persists `SMART=0`.
+- **Release thermal limit (解除温控限制)**: temporarily bypasses the custom thermal guard. Turning it on forces
+  `SMART=0`; the smart-current switch is greyed out and cannot be enabled until release is turned off.
+
+### Smart thermal controller (2026-12-19)
+
+With `SMART=1`, `LIMIT` is not an on/off trip point. The daemon tracks a rate-limited control temperature
+(at most 0.1 °C per 3 s) and the actual pack current (`sc27xx-fgu/current_now`). It steps the charger's current
+limit by 60 mA (120 mA when more than 0.5 °C from the target band) and uses the actual pack current as the base
+when the requested setpoint is above what the source/charger actually delivers, so each step is a real small
+current change. The target band is `LIMIT−0.5..LIMIT−0.2 °C`. Charging continues at the 60 mA minimum even above
+the threshold. A stop is allowed only after the control temperature is at least 2.0 °C above `LIMIT` for five
+minutes with the current at that minimum and no 0.5 °C cooling progress; recovery is below `LIMIT−0.5 °C`. The
+normal stop/resume pair (`RESUME`) is kept for `SMART=0`. In the example `LIMIT=47`, the controller aims for
+46.5–46.8 °C and keeps charging at low current through normal excursions.
 
 ### 2026-12-18 FGU temperature transition check
 

@@ -262,14 +262,14 @@ return view.extend({
         function args(over) {
             var v = { master: cur.master, show_temp: cur.show_temp, thermal: cur.thermal, smart: cur.smart, release: cur.release, pd: cur.pd, input_3a: cur.input_3a };
             for (var k in over) v[k] = over[k];
-            if (!v.thermal) v.smart = false;
+            if (!v.thermal || v.release) v.smart = false;
             return [v.master ? 1 : 0, v.show_temp ? 1 : 0, v.thermal ? 1 : 0, Number(limit.value), Number(resume.value), v.smart ? 1 : 0, v.release ? 1 : 0, v.pd ? 1 : 0, v.input_3a ? 1 : 0];
         }
         function makeSwitch(key, label, description) {
             var input = E('input', { type: 'checkbox', 'aria-label': label });
             input.checked = !!cur[key];
             input.addEventListener('change', function() {
-                if (key === 'smart' && !cur.thermal) { input.checked = false; return; }
+                if (key === 'smart' && (!cur.thermal || cur.release)) { input.checked = false; return; }
                 input.disabled = true;
                 var next = input.checked;
                 var over = {}; over[key] = next;
@@ -277,11 +277,11 @@ return view.extend({
                     if (!r || !r.ok) throw new Error(_((r && r.error) || 'Save failed'));
                     cur[key] = next;
                     input.disabled = false;
-                    if (key === 'thermal' && !next) {
+                    if ((key === 'thermal' && !next) || (key === 'release' && next)) {
                         cur.smart = false;
                         smartBtn.input.checked = false;
                     }
-                    if (key === 'thermal') setSmartAvailability();
+                    if (key === 'thermal' || key === 'release') setSmartAvailability();
                 }).catch(function(e) { input.checked = !!cur[key]; notify(e.message); input.disabled = false; });
             });
             var row = E('label', { class: 'mbatt-switch-row' }, [
@@ -296,13 +296,14 @@ return view.extend({
         var masterBtn = makeSwitch('master', _('Master switch'), _('Enable battery management and data collection'));
         var showBtn = makeSwitch('show_temp', _('Show battery temperature'), _('Display battery temperature on the device dashboard'));
         var thermalBtn = makeSwitch('thermal', _('Thermal charge limit'), _('Use custom stop and resume temperatures; off uses native control'));
-        var smartBtn = makeSwitch('smart', _('Smart charge current'), _('Reduce current near the stop temperature'));
+        var smartBtn = makeSwitch('smart', _('Smart charge current'), _('Hold below the thermal threshold with small current steps; keep charging at low current if needed'));
         function setSmartAvailability() {
-            smartBtn.input.disabled = !cur.thermal;
-            smartBtn.row.classList.toggle('disabled', !cur.thermal);
+            var off = !cur.thermal || cur.release;
+            smartBtn.input.disabled = off;
+            smartBtn.row.classList.toggle('disabled', off);
         }
         setSmartAvailability();
-        var releaseBtn = makeSwitch('release', _('Release thermal limit'), _('Temporarily bypass the custom temperature limit'));
+        var releaseBtn = makeSwitch('release', _('Release thermal limit'), _('Temporarily bypass the custom temperature limit; also turns off smart current'));
         var pdBtn = makeSwitch('pd', 'USB PD', _('Negotiate USB Power Delivery'));
         var in3Btn = makeSwitch('input_3a', _('3A input'), _('Force a 3 A input limit with a capable source'));
         var limit = E('input', { type: 'number', min: 20, max: 80, value: cur.limit });
@@ -329,7 +330,7 @@ return view.extend({
                 limit, E('span', { style: 'font-size:.78rem;color:var(--text-muted,var(--text-light,#777))' }, _('°C (20–80, default 45)')), limitBtn
             ]),
             E('div', { class: 'mbatt-threshold' }, [E('span', {}, _('Resume charging at')), resume, E('span', {}, _('°C (below stop temperature)'))]),
-            E('div', { class: 'mud-note' }, _('Thermal control stops charging at the stop temperature and resumes at the configured lower temperature. Smart current reduces charge current near the stop temperature.')),
+            E('div', { class: 'mud-note' }, _('Smart current aims for 0.5-0.2 C below the thermal threshold with 60/120 mA current steps and keeps charging even above it; it stops only after the control temperature stays at least 2 C over the threshold for 5 minutes with current already at the 60 mA minimum and no cooling trend. The resume temperature is used only when smart current is off.')),
             E('div', { class: 'mud-note' }, _('USB PD calls mu300-usb pd. With a kernel carrying the PD 3A and 3A-charging patches this 3A input switch is usually not needed; it is a backup that forces a 3 A input-current limit (master on, capable source, may exceed the PD/BC1.2 negotiated value). On a stock kernel the driver still caps charge current at 1.98 A.'))
         ]);
 
@@ -572,7 +573,7 @@ return view.extend({
             if (document.activeElement !== resume) resume.value = x.resume;
             var states = [masterBtn, showBtn, thermalBtn, smartBtn, releaseBtn, pdBtn, in3Btn];
             [x.master, x.show_temp, x.thermal, x.smart, x.release, x.pd_config, x.input_3a].forEach(function(v, i) { if (!states[i].input.disabled) states[i].input.checked = !!v; });
-            smartBtn.input.checked = !!x.thermal && !!x.smart;
+            smartBtn.input.checked = !!x.thermal && !!x.smart && !x.release;
             setSmartAvailability();
             var cap = isNum(x.capacity) ? x.capacity : null;
             if (cap != null) {

@@ -7,6 +7,7 @@ call:status)
  MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}
  RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}
  [ "$THERMAL" = 1 ] || SMART=0
+ [ "$RELEASE" = 1 ] && SMART=0
  B=/sys/class/power_supply/sc27xx-fgu
  json_init
  json_add_boolean master "$([ "$MASTER" = 1 ] && echo 1 || echo 0)"
@@ -130,6 +131,7 @@ call:set)
  # Smart current has no independent mode: disabling custom thermal control
  # also persists SMART=0, even for stale clients sending smart=1.
  [ "$THERMAL" = 1 ] || SMART=0
+ [ "$RELEASE" = 1 ] && SMART=0
  case $LIMIT in ''|*[!0-9]*) echo '{"error":"invalid limit"}'; exit 0 ;; esac
  [ "$LIMIT" -ge 20 ] && [ "$LIMIT" -le 80 ] || { echo '{"error":"limit must be 20-80"}'; exit 0; }
  case $RESUME in ''|*[!0-9]*) echo '{"error":"invalid resume temperature"}'; exit 0 ;; esac
