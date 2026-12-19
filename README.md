@@ -37,8 +37,7 @@ AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包�
 历史温度重采样为每 3 秒最多变化 0.1 °C，并把 `temp`/`display_temp` 返回为显示值；原始 FGU 值仍可通过
 `temp_raw` 和 `/run/mu300-battery/history` 文件读取。**热保护和 smart current 仍使用原始 kernel temp，
 不受显示限速影响**。页面需要刷新后生效。
-为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v3.js`；从菜单重新进入电池页即可加载新视图。
-曲线在 UI 中再做 2 遍视觉低通（仅显示）并采用单调三次插值绘制（不改 RPC 数据、不影响热保护）；原始历史文件仍保留。
+为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v4.js`；从菜单重新进入电池页即可加载新视图。
 
 验证：
 

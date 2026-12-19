@@ -67,40 +67,6 @@ function smoothSegments(points) {
     }
     return result;
 }
-/* Visual-only low-pass: the data stays unchanged; this only makes the 3 s samples draw as a calmer curve. */
-function visualSmooth(arr, passes) {
-    var out = arr.slice();
-    for (var p = 0; p < (passes || 1); p++) {
-        var prev = out;
-        out = prev.slice();
-        for (var i = 1; i < prev.length - 1; i++)
-            out[i] = (prev[i - 1] + 2 * prev[i] + prev[i + 1]) / 4;
-    }
-    return out;
-}
-
-/* Self-contained monotone sparkline: no Catmull-Rom overshoot, smooth through every sample. */
-function sparkSmooth(el, arr, min, max, win) {
-    if (!el || !arr || arr.length < 2) return;
-    var w = 100, h = 34, pts = [];
-    for (var i = 0; i < arr.length; i++) {
-        var t = (arr[i] - min) / (max - min || 1);
-        t = Math.max(0, Math.min(1, t));
-        pts.push([i / Math.max(1, win - 1) * w, h - t * (h - 3) - 1.5]);
-    }
-    var d = smoothSegments(pts).join('');
-    var last = pts[pts.length - 1], first = pts[0];
-    var area = d + 'L' + last[0].toFixed(1) + ',' + h + 'L' + first[0].toFixed(1) + ',' + h + 'Z';
-    var gid = 'mbattg-' + (el.id || Math.floor(Math.random() * 1e6));
-    el.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
-        '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
-        '<stop offset="0" stop-color="currentColor" stop-opacity=".30"/>' +
-        '<stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>' +
-        '<path d="' + area + '" fill="url(#' + gid + ')"/>' +
-        '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.6" ' +
-        'stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>';
-}
-
 function fmtTime(h) {
     if (!isNum(h) || h <= 0 || h > 999) return '--';
     var n = Math.round(h * 60), hh = Math.floor(n / 60), mm = n % 60;
@@ -160,7 +126,8 @@ function sparkSignedMagnitude(el, arr, eps) {
     }
     var svg = '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">';
     groups.forEach(function(g) {
-        var d = smoothSegments(g.d).join('');
+        var d = '';
+        g.d.forEach(function(p, i) { d += (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1); });
         var first = g.d[0], last = g.d[g.d.length - 1];
         svg += '<path d="' + d + 'L' + last[0].toFixed(1) + ',' + h + 'L' + first[0].toFixed(1) + ',' + h + 'Z" style="fill:' + g.c + ';fill-opacity:.14"/>';
         svg += '<path d="' + d + '" style="fill:none;stroke:' + g.c + ';stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round" vector-effect="non-scaling-stroke"/>';
@@ -639,15 +606,15 @@ return view.extend({
             if (hs.length >= 2) {
                 function series(fn) { return hs.map(fn); }
                 function range(a) { var mn = Math.min.apply(null, a), mx = Math.max.apply(null, a); return [mn, mx]; }
-                var aT = visualSmooth(series(function(p) { return p.temp / 10; }), 2);
-                var aV = visualSmooth(series(function(p) { return p.v / 1000000; }), 2);
-                var aI = visualSmooth(series(function(p) { return p.i / 1000; }), 2);
-                var aP = visualSmooth(series(function(p) { return p.v * p.i / 1000000000000; }), 2);
+                var aT = series(function(p) { return p.temp / 10; });
+                var aV = series(function(p) { return p.v / 1000000; });
+                var aI = series(function(p) { return p.i / 1000; });
+                var aP = series(function(p) { return p.v * p.i / 1000000000000; });
                 var rT = range(aT), rV = range(aV);
                 spTemp.style.color = tempColor(isNum(dt) ? dt / 10 : 45);
                 spVolt.style.color = 'var(--info,#0ea5e9)';
-                sparkSmooth(spTemp, aT, rT[0] - 0.3, rT[1] + 0.3, aT.length);
-                sparkSmooth(spVolt, aV, rV[0] - 0.01, rV[1] + 0.01, aV.length);
+                M.spark(spTemp, aT, rT[0] - 0.3, rT[1] + 0.3, aT.length);
+                M.spark(spVolt, aV, rV[0] - 0.01, rV[1] + 0.01, aV.length);
                 sparkSignedMagnitude(spCur, aI, 20);
                 sparkSignedMagnitude(spPow, aP, 0.08);
             }
