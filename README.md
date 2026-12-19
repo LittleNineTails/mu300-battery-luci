@@ -74,7 +74,9 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   1.98 A; with it on, at most 3 A. The input limit and original charge-current limit may further reduce that
   ceiling. Disabling custom thermal control automatically persists `SMART=0`.
 - **Release thermal limit (解除温控限制)**: temporarily bypasses the custom thermal guard. Turning it on forces
-  `SMART=0`; the smart-current switch is greyed out and cannot be enabled until release is turned off.
+  `SMART=0`; the smart-current switch is greyed out and cannot be enabled until release is turned off. The release
+  switch itself is amber while on (never green) and turns red when the displayed battery temperature reaches the
+  50 °C warning level.
 
 ### Smart thermal controller (2026-12-19)
 

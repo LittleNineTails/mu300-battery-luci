@@ -31,6 +31,8 @@ var CSS = `
 .mbatt-switch-row:hover{border-color:var(--brand,var(--primary,#009d99))}
 .mbatt-switch-copy{min-width:0}.mbatt-switch-title{display:block;font-size:.86rem;font-weight:700;line-height:1.35}.mbatt-switch-desc{display:block;font-size:.72rem;color:var(--text-muted,var(--text-light,#8993a8));line-height:1.35;margin-top:2px}
 .mbatt-switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 46px}.mbatt-switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:2}.mbatt-switch-track{position:absolute;inset:0;background:#343944;border-radius:20px;transition:background .2s}.mbatt-switch-track:after{content:'';position:absolute;width:20px;height:20px;left:3px;top:3px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0005;transition:transform .2s}.mbatt-switch input:checked+.mbatt-switch-track{background:#009f99}.mbatt-switch input:checked+.mbatt-switch-track:after{transform:translateX(20px)}.mbatt-switch input:focus-visible+.mbatt-switch-track{outline:2px solid #fff;outline-offset:2px}.mbatt-switch input:disabled+.mbatt-switch-track{opacity:.5}
+.mbatt-release input:checked+.mbatt-switch-track{background:var(--warning,#F2B544)}
+.mbatt-release.mbatt-temp-hot input:checked+.mbatt-switch-track{background:var(--danger,#E25555)}
 .mbatt-section-label{font-size:.78rem;font-weight:700;margin:2px 0 10px}.mbatt-section-label:before{content:'●';color:#009f99;margin-right:7px}
 .mbatt-switch-row.disabled{opacity:.55;cursor:not-allowed}
 .mud-kpis.mbatt-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -304,6 +306,7 @@ return view.extend({
         }
         setSmartAvailability();
         var releaseBtn = makeSwitch('release', _('Release thermal limit'), _('Temporarily bypass the custom temperature limit; also turns off smart current'));
+        releaseBtn.row.classList.add('mbatt-release');
         var pdBtn = makeSwitch('pd', 'USB PD', _('Negotiate USB Power Delivery'));
         var in3Btn = makeSwitch('input_3a', _('3A input'), _('Force a 3 A input limit with a capable source'));
         var limit = E('input', { type: 'number', min: 20, max: 80, value: cur.limit });
@@ -610,6 +613,7 @@ return view.extend({
             }
             timeEl.textContent = (isNum(x.current_now) && x.current_now > 20000 ? _('About %s to full') : _('About %s available')).format(est);
             var dt = isNum(x.display_temp) ? x.display_temp : x.temp;
+            releaseBtn.row.classList.toggle('mbatt-temp-hot', isNum(dt) && dt >= 500);
             tTemp.textContent = isNum(dt) ? (dt / 10).toFixed(1) + ' °C' : '--';
             if (isNum(dt)) tTemp.style.color = tempColor(dt / 10);
             tVolt.textContent = isNum(x.voltage_now) ? (x.voltage_now / 1000000).toFixed(3) + ' V' : '--';
