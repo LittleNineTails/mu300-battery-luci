@@ -174,7 +174,9 @@ return view.extend({
         var chartMode = 'line';
         try { var savedMode = localStorage.getItem('mu300-battery-chart'); if (savedMode === 'bar' || savedMode === 'line') chartMode = savedMode; } catch (e) {}
         var lastLevel = {};
-        var selectedPoint = { time: null, locked: false };
+        /* Bar buckets are relative to the sliding window; remember the slot key so a redraw
+           does not reinterpret the selected timestamp as the previous bucket. */
+        var selectedPoint = { time: null, locked: false, key: null };
         var chartDragging = false;
         var modeBar = E('button', { class: 'mud-btn' + (chartMode === 'bar' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, _('Bars'));
         var modeLine = E('button', { class: 'mud-btn' + (chartMode === 'line' ? ' on' : ''), type: 'button', style: 'padding:3px 10px;font-size:.72rem' }, _('Curve'));
@@ -187,11 +189,13 @@ return view.extend({
             if (!chart.contains(ev.target) && selectedPoint.locked && !chartDragging) {
                 selectedPoint.locked = false;
                 selectedPoint.time = null;
+                selectedPoint.key = null;
                 redrawLevel();
             }
         }
         document.addEventListener('pointerdown', dismissPointOutside);
         function setChartMode(m) {
+            if (m !== chartMode) selectedPoint.key = null;
             chartMode = m;
             try { localStorage.setItem('mu300-battery-chart', m); } catch (e) {}
             modeBar.classList.toggle('on', m === 'bar');
@@ -388,36 +392,30 @@ return view.extend({
             var barSamples = [], barRects = [];
             if (chartMode === 'bar') {
                 var bucketSec = windowSec <= 7200 ? 300 : windowSec <= 43200 ? 1800 : 3600;
-                /* Bucket by absolute epoch time, not by an offset from the moving window start.
-                   Otherwise a selected bar's timestamp falls into the previous bucket on the next
-                   redraw and the highlight jumps back one bar. */
-                var firstBucket = Math.floor(startT / bucketSec);
-                var lastBucket = Math.floor(now / bucketSec);
+                var bucketCount = Math.max(1, Math.ceil(windowSec / bucketSec));
                 var slots = {};
                 recent.forEach(function(s) {
-                    var idx = Math.floor(s.t / bucketSec);
-                    if (idx < firstBucket || idx > lastBucket) return;
+                    var idx = Math.floor((s.t - startT) / bucketSec);
+                    if (idx < 0) idx = 0;
+                    if (idx >= bucketCount) idx = bucketCount - 1;
                     var b = slots[idx] || (slots[idx] = { cap: s.cap, chg: false });
                     b.cap = s.cap;
                     if (s.i > 20000) b.chg = true;
                 });
-                var slotW = (right - left) * bucketSec / windowSec;
+                var slotW = (right - left) / bucketCount;
                 var bw = Math.max(2, slotW * 0.62);
                 Object.keys(slots).forEach(function(key) {
                     var s = slots[key];
-                    var bt = Number(key) * bucketSec;
                     var cap = Math.max(0, Math.min(100, s.cap));
-                    var x = left + (bt - startT) / windowSec * (right - left) + (slotW - bw) / 2;
-                    var xl = Math.max(left, x), xr = Math.min(right, x + bw);
-                    if (xr - xl < 1) return;
+                    var x = left + Number(key) * slotW + (slotW - bw) / 2;
                     var y = bottom - cap / 100 * (bottom - top);
                     var rect = document.createElementNS(ns, 'rect');
-                    rect.setAttribute('x', xl.toFixed(1)); rect.setAttribute('y', y.toFixed(1));
-                    rect.setAttribute('width', (xr - xl).toFixed(1)); rect.setAttribute('height', Math.max(1, bottom - y).toFixed(1));
+                    rect.setAttribute('x', x.toFixed(1)); rect.setAttribute('y', y.toFixed(1));
+                    rect.setAttribute('width', bw.toFixed(1)); rect.setAttribute('height', Math.max(1, bottom - y).toFixed(1));
                     rect.setAttribute('rx', 2.5);
                     rect.style.fill = s.chg ? 'var(--success,#2FBF71)' : 'var(--brand,var(--primary,#2f7bf6))';
                     svg.appendChild(rect);
-                    barSamples.push({ t: bt, cap: s.cap, end: Math.min(now, bt + bucketSec) });
+                    barSamples.push({ key: Number(key), t: startT + Number(key) * bucketSec, cap: s.cap, end: Math.min(now, startT + (Number(key) + 1) * bucketSec) });
                     barRects.push(rect);
                 });
             } else {
@@ -515,6 +513,7 @@ return view.extend({
                 startPoint = sampleAtPointer(ev);
                 moved = false; wasLocked = selectedPoint.locked; previousTime = selectedPoint.time;
                 selectedPoint.locked = true; selectedPoint.time = startPoint.t;
+                selectedPoint.key = chartMode === 'bar' ? startPoint.key : null;
                 chartDragging = true; chart.classList.add('dragging');
                 svg.setPointerCapture(ev.pointerId);
                 showPoint(startPoint);
@@ -523,7 +522,9 @@ return view.extend({
                 if (activePointer === ev.pointerId) {
                     var sample = sampleAtPointer(ev);
                     if (sample.t !== startPoint.t) moved = true;
-                    selectedPoint.time = sample.t; showPoint(sample);
+                    selectedPoint.time = sample.t;
+                    selectedPoint.key = chartMode === 'bar' ? sample.key : null;
+                    showPoint(sample);
                 } else if (ev.pointerType === 'mouse' && !selectedPoint.locked) showPoint(sampleAtPointer(ev));
             });
             svg.addEventListener('pointerleave', function() { if (!selectedPoint.locked && !chartDragging) hidePoint(); });
@@ -533,12 +534,31 @@ return view.extend({
                 activePointer = null; chartDragging = false; chart.classList.remove('dragging');
                 if (!moved && wasLocked && previousTime === selectedPoint.time) {
                     selectedPoint.locked = false; selectedPoint.time = null;
+                    selectedPoint.key = null;
                 }
                 redrawLevel();
             }
             svg.addEventListener('pointerup', finishPointer);
             svg.addEventListener('pointercancel', finishPointer);
-            if (selectedPoint.locked) showPoint(nearest(selectedPoint.time));
+            if (selectedPoint.locked) {
+                var selected = null;
+                if (chartMode === 'bar') {
+                    if (selectedPoint.key != null) {
+                        for (var sk = 0; sk < barSamples.length; sk++) {
+                            if (barSamples[sk].key === selectedPoint.key) { selected = barSamples[sk]; break; }
+                        }
+                    }
+                    if (!selected) selected = nearest(selectedPoint.time);
+                    if (selected) selectedPoint.key = selected.key;
+                } else {
+                    selected = nearest(selectedPoint.time);
+                    selectedPoint.key = null;
+                }
+                if (selected) {
+                    selectedPoint.time = selected.t;
+                    showPoint(selected);
+                }
+            }
         }
 
         function update(x) {
