@@ -121,15 +121,17 @@ update_smart_temp() {
 
 smart_current() {
     [ -n "$CH" ] && [ -w "$CH/constant_charge_current" ] || return 0
-    max=$(cat "$RUN/smart-original" 2>/dev/null)
-    if [ -z "$max" ]; then
-        max=$(cat "$CH/constant_charge_current" 2>/dev/null)
-        case $max in ''|*[!0-9]*) return 0 ;; esac
-        echo "$max" > "$RUN/smart-original"
-    fi
     # Match the stock bq256xx charge-current ceiling (1.98 A) when the 3 A
     # extension is off; the patched kernel raises that ceiling to 3 A.
     if [ "$INPUT_3A" = 1 ]; then ceiling=3000000; else ceiling=1980000; fi
+    max=$(cat "$RUN/smart-original" 2>/dev/null)
+    case $max in ''|*[!0-9]*)
+        # Never derive the ceiling from the current register: it may be at
+        # 60 mA from an earlier thermal reduction, and that would lock the
+        # controller at the minimum forever.
+        max=$ceiling
+        echo "$max" > "$RUN/smart-original" ;;
+    esac
     [ "$max" -le "$ceiling" ] || max=$ceiling
     input_limit=$(cat "$CH/input_current_limit" 2>/dev/null)
     case $input_limit in ''|*[!0-9]*) ;; *) if [ "$input_limit" -ge 500000 ]; then [ "$max" -le "$input_limit" ] || max=$input_limit; fi ;; esac
@@ -168,28 +170,37 @@ smart_current() {
     prev_ctrl=$(cat "$RUN/smart-prev-temp" 2>/dev/null)
     case $prev_ctrl in ''|*[!0-9]*) prev_ctrl=$ctrl ;; esac
 
-    # Keep the target band just below LIMIT.  The old 60/120 mA bang-bang
-    # could wind down to the minimum before the thermal response arrived;
-    # this controller takes 10 mA steps and waits for the response.
+    # Keep the target band just below LIMIT.  The target is persisted: the
+    # charger hardware steps are coarser than 10 mA (60 mA on the U30 Air's
+    # SGM41511), so reading constant_charge_current back and adding 10 mA
+    # would never cross the next hardware step and the current would stick at
+    # 60 mA.  The target file advances independently of the quantized readback.
     low=$((LIMIT * 10 - 5)); high=$((LIMIT * 10 - 2))
-    target=$current
+    target=$(cat "$RUN/smart-target" 2>/dev/null)
+    case $target in
+        ''|*[!0-9]*)
+            # A fresh controller state starts at the maximum when the battery
+            # is cool, so a previous minimum is not inherited forever.
+            if [ "$ctrl" -lt "$low" ]; then target=$max; else target=$current; fi
+            printf '%s\n' "$target" > "$RUN/smart-target" ;;
+    esac
     if [ "$ctrl" -lt "$low" ]; then
-        # Spend the step only while the temperature is not still climbing.
+        # Spend a 10 mA target step only while the temperature is not still
+        # climbing.  The target, not the quantized readback, is the base.
         if [ "$ctrl" -le "$prev_ctrl" ]; then
-            target=$((current + 10000))
+            target=$((target + 10000))
         fi
     elif [ "$ctrl" -gt "$high" ]; then
-        # After a real charger-current change, let the battery react before
+        # After a real measured current change, let the battery react before
         # asking for another reduction.  A falling temperature is progress.
         if [ "$ctrl" -ge "$prev_ctrl" ] && [ $((now - last_actual_change)) -ge 15 ]; then
-            if [ "$actual" -gt 0 ] && [ "$current" -gt $((actual + 10000)) ]; then
-                # The charger request is far above the measured pack current
-                # (CV, input or charge-stage limit).  Bring the request close
-                # to the measured current first without lowering the pack
-                # current (the 10 mA headroom keeps the request above it).
+            if [ "$actual" -gt 0 ] && [ "$target" -gt $((actual + 10000)) ]; then
+                # The target is far above the measured pack current (CV, input
+                # or charge-stage limit).  Bring it to the measured current
+                # plus 10 mA without lowering the pack current.
                 target=$((actual + 10000))
             else
-                target=$((current - 10000))
+                target=$((target - 10000))
             fi
         fi
     fi
@@ -200,6 +211,7 @@ smart_current() {
     target=$((target / 10000 * 10000))
     [ "$target" -ge 60000 ] || target=60000
     [ "$target" -le "$max" ] || target=$max
+    printf '%s\n' "$target" > "$RUN/smart-target" 2>/dev/null
     [ "$target" = "$current" ] || echo "$target" > "$CH/constant_charge_current" 2>/dev/null
 }
 
@@ -207,7 +219,7 @@ restore_current() {
     if [ -f "$RUN/smart-original" ] && [ -n "$CH" ] && [ -w "$CH/constant_charge_current" ]; then
         cat "$RUN/smart-original" > "$CH/constant_charge_current" 2>/dev/null
     fi
-    rm -f "$RUN/smart-original" "$RUN/smart-control-temp" "$RUN/smart-control-ts" "$RUN/smart-over-since" "$RUN/smart-over-temp" "$RUN/smart-prev-temp" "$RUN/smart-last-actual" "$RUN/smart-last-actual-ts"
+    rm -f "$RUN/smart-original" "$RUN/smart-control-temp" "$RUN/smart-control-ts" "$RUN/smart-over-since" "$RUN/smart-over-temp" "$RUN/smart-prev-temp" "$RUN/smart-last-actual" "$RUN/smart-last-actual-ts" "$RUN/smart-target"
 }
 
 daemon() {

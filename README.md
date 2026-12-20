@@ -80,6 +80,11 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
     an actual current change therefore still lands on a 60 mA hardware boundary (a 10 mA target step that does not
     cross a boundary changes only the request, not the physical current). Getting true 10 mA averaging would require
     modulating the charger between adjacent hardware steps (PWM), which this controller deliberately does not do.
+  - The target is persisted in `/run/mu300-battery/smart-target` and stepped from that target, not from the
+    quantized `constant_charge_current` readback. Adding 10 mA to the 60 mA readback would repeatedly round back to
+    60 mA and leave the controller stuck at the minimum (the bug fixed in the 2026-12-20 hotfix). A missing target
+    starts at the hardware ceiling when the battery is cool; a missing `smart-original` also starts from the
+    hardware ceiling, never from the current register.
 - **Release thermal limit (解除温控限制)**: temporarily bypasses the custom thermal guard. Turning it on forces
   `SMART=0`; the smart-current switch is greyed out and cannot be enabled until release is turned off. The release
   switch itself is amber while on (never green) and turns red when the displayed battery temperature reaches the
@@ -105,7 +110,9 @@ fast-charge step, and the SGM41513 option has 10/20/30/60/120 mA steps only with
 therefore the software **target** step. Above the low-current ranges the physical current still lands on a
 hardware step; a target step that does not cross a code boundary changes only the request. True 10 mA average
 current would require modulating the charger between adjacent hardware levels (PWM), which this controller does
-not do.
+not do. The target itself is persisted in `smart-target`; the controller does not use the quantized readback as
+the base, because a 10 mA increase over a 60 mA readback would round straight back and leave the current stuck at
+60 mA. This was the 2026-12-20 hotfix.
 
 ### 2026-12-18 FGU temperature transition check
 
