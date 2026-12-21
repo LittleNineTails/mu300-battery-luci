@@ -69,7 +69,7 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
 - **Smart charge current**: optional temperature-anchored PI controller through the charger's
   `constant_charge_current`. It holds the validated pack temperature near **LIMIT−0.4 °C** (44.6 °C for
   `LIMIT=45`), not a two-sided wait band. Every 3 s control cycle the target is corrected from the temperature
-  error and its slope: **15 mA per 0.1 °C movement** plus **3 mA per 0.1 °C error per cycle**, quantised to
+  error and its slope: **30 mA per 0.1 °C movement** plus **1 mA per 0.1 °C error per cycle**, quantised to
   **10 mA**, with a **120 mA per-cycle** target slew limit. It therefore responds on the next 3 s update both
   when the temperature rises and when it falls; there is no fixed 15 s timer. If the target is more than
   **300 mA above the measured pack current** while over the anchor (CV/input/source limit), unattainable
@@ -91,8 +91,12 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   - The target is persisted in `/run/mu300-battery/smart-target` and is the PI integral state. It is not
     derived from the quantized `constant_charge_current` readback; adding 10 mA to a 60 mA readback would
     round back and leave the controller stuck at the minimum (the 2026-12-20 hotfix). A missing target starts
-    at the current hardware setpoint; a missing `smart-original` starts from the hardware ceiling, never from
-    the current register.
+    from the measured pack current (falling back to the charger setpoint) with the proportional error term already
+    applied, never from the possibly-3 A setpoint alone; a missing `smart-original` starts from the hardware
+    ceiling, never from the current register.
+  - The RPC reload path no longer restarts the charge guard for ordinary LIMIT/SMART/PWM changes; the daemon
+    re-reads `battery.conf` each loop, so the PI target survives the change. This removes the target reset that
+    used to cause a current/temperature wave after a settings change or service restart.
 - **Release thermal limit (解除温控限制)**: temporarily bypasses the custom thermal guard. Turning it on forces
   `SMART=0`; the smart-current switch is greyed out and cannot be enabled until release is turned off. The release
   switch itself is amber while on (never green) and turns red when the displayed battery temperature reaches the
@@ -104,8 +108,8 @@ With `SMART=1`, `LIMIT` is not an on/off trip point. The daemon uses the confirm
 (`filtered_temp`/`effective_temp`, not the display-rate-limited value) and a fast temperature-anchored PI loop.
 The anchor is `LIMIT−0.4 °C` (44.6 °C for `LIMIT=45`). The stored target is the integral state; every 3 s cycle:
 
-- `P = 15 mA × temperature movement (0.1 °C units)`
-- `I = 3 mA × temperature error (0.1 °C units)`
+- `P = 30 mA × temperature movement (0.1 °C units)`
+- `I = 1 mA × temperature error (0.1 °C units)`
 - possible target movement is limited to 120 mA per cycle; the target is quantised to 10 mA
 - when the target is more than 300 mA above measured pack current while above the anchor, unattainable
   headroom collapses to measured+10 mA first
@@ -117,7 +121,10 @@ anchor decreases the target on the next control cycle, and a fall below it incre
 cycle, so the current does not wait for the temperature to cross a separate threshold. The raw/effective
 temperature still drives the hard severe-stop safety: a stop is allowed only after the control temperature is at
 least 2.0 °C above `LIMIT` for five minutes with the target at the 60 mA minimum and no 0.5 °C cooling progress;
-recovery is below `LIMIT−0.5 °C`. The normal stop/resume pair (`RESUME`) is kept for `SMART=0`.
+recovery is below `LIMIT−0.5 °C`. The normal stop/resume pair (`RESUME`) is kept for `SMART=0`. A missing target is initialised from the measured
+pack current plus the proportional error term (not the charger setpoint), and ordinary RPC config changes no
+longer restart the charge guard; both avoid a target jump after service/config changes. The PI gains were retuned from 15/3 to 30/1 mA to increase
+slope anticipation while reducing slow hunting.
 
 The charger's current register is the limiting hardware: the U30 Air's SGM41511 (BQ25601 class) has a 60 mA
 fast-charge step, and the SGM41513 option has 10/20/30/60/120 mA steps only within separate ranges. The 10 mA is

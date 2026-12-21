@@ -160,7 +160,19 @@ smart_current() {
     prev_target=$target
     case $target in
         ''|*[!0-9]*)
-            target=$current
+            # Resume from the measured pack current, not from the charger
+            # setpoint (which may still be 3 A while the source only delivers
+            # ~1 A).  This keeps a service restart from jumping the target up
+            # and producing a current/temperature wave.
+            if [ "$actual" -gt 0 ] && [ "$actual" -le "$max" ]; then
+                base_init=$actual
+            else
+                base_init=$current
+            fi
+            # Resume with the proportional term already applied; otherwise a
+            # restart loses the P response and the controller only creeps back
+            # through the small integral gain when the battery is cool.
+            target=$((base_init - 30000 * (ctrl - sp)))
             prev_target= ;;
     esac
     prev_temp=$(cat "$RUN/smart-prev-temp" 2>/dev/null)
@@ -176,7 +188,7 @@ smart_current() {
 
     # P acts on the temperature movement (the first difference); I acts on
     # absolute error through the accumulated target.  Gains are uA per 0.1 C.
-    delta=$(( 15000 * de + 3000 * e ))
+    delta=$(( 30000 * de + 1000 * e ))
     if [ "$delta" -gt 120000 ]; then delta=120000; fi
     if [ "$delta" -lt -120000 ]; then delta=-120000; fi
     target=$((target - delta))

@@ -124,6 +124,7 @@ call:set)
  . /etc/mu300/battery.conf 2>/dev/null || true
  MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}; PWM=${PWM:-1}; DISPLAY_SMOOTH=${DISPLAY_SMOOTH:-1}
  RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}
+ OLD_MASTER=$MASTER
  request='{}'; IFS= read -r request || :; [ -n "$request" ] || request='{}'
  json_load "$request"
  json_get_var v_master master; [ -n "${v_master:-}" ] && MASTER=$v_master
@@ -164,7 +165,15 @@ DISPLAY_SMOOTH=$DISPLAY_SMOOTH
 CONF
  chmod 600 /etc/mu300/battery.conf
  if [ "$PD" = 1 ]; then /opt/mu300/bin/mu300-usb pd on >/dev/null 2>&1 || true; else /opt/mu300/bin/mu300-usb pd off >/dev/null 2>&1 || true; fi
- if [ "$MASTER" = 1 ]; then /etc/init.d/mu300-battery restart >/dev/null 2>&1 || true; else /etc/init.d/mu300-battery stop >/dev/null 2>&1 || true; fi
+ # The daemon re-reads battery.conf every loop.  Do not restart it for ordinary
+ # threshold/smart/PWM changes: a restart resets the PI target and causes a
+ # current/temperature wave.  Only start a stopped service or stop it when the
+ # master switch turns off.
+ if [ "$MASTER" = 1 ]; then
+   if [ "$OLD_MASTER" != 1 ]; then /etc/init.d/mu300-battery restart >/dev/null 2>&1 || true; fi
+ else
+   /etc/init.d/mu300-battery stop >/dev/null 2>&1 || true
+ fi
  echo '{"ok":true}' ;;
 call:set_display)
  . /usr/share/libubox/jshn.sh
