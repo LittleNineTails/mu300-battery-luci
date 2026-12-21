@@ -193,8 +193,15 @@ smart_current() {
         fi
     elif [ "$ctrl" -gt "$high" ]; then
         # After a target change, let the battery react before asking for
-        # another reduction.  A falling temperature is progress.
-        if [ "$ctrl" -ge "$prev_ctrl" ] && [ $((now - last_target_change)) -ge 15 ]; then
+        # another reduction.  A falling temperature is progress.  Near the
+        # band the settle is deliberately long (15 s); when the control
+        # temperature is clearly above the limit, shorten it so a real
+        # over-temperature cannot drift upward while the target crawls down.
+        settle=15
+        # At/above the limit, use the 3 s control loop rather than the 15 s
+        # settle.  The target is still changed by only 10 mA each time.
+        [ "$ctrl" -ge $((LIMIT * 10)) ] && settle=0
+        if [ "$ctrl" -ge "$prev_ctrl" ] && [ $((now - last_target_change)) -ge "$settle" ]; then
             if [ "$actual" -gt 0 ] && [ "$target" -gt $((actual + 300000)) ]; then
                 # The target is far above the measured pack current (CV, input
                 # or charge-stage limit).  Bring it near the measured current

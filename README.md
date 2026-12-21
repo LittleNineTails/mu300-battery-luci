@@ -37,7 +37,7 @@ AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包�
 历史温度重采样为每 3 秒最多变化 0.1 °C，并把 `temp`/`display_temp` 返回为显示值；原始 FGU 值仍可通过
 `temp_raw` 和 `/run/mu300-battery/history` 文件读取。**热保护和 smart current 仍使用原始 kernel temp，
 不受显示限速影响**。页面需要刷新后生效。
-为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v8.js`；从菜单重新进入电池页即可加载新视图。
+为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v9.js`；从菜单重新进入电池页即可加载新视图。
 
 验证：
 
@@ -65,8 +65,9 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   above the snapshot taken when smart control was enabled. Raw samples remain in `/run/mu300-battery/history`.
 - **Smart charge current**: optional gradual thermal controller through the charger's `constant_charge_current`.
   It aims for the band **LIMIT−0.5 … LIMIT−0.2 °C** (for 47 °C: 46.5–46.8 °C) and moves its **target in 10 mA
-  steps**. After a target change it waits **15 s** for the temperature response, and it holds while
-  the control temperature is still moving toward the band, so a single over-temperature reading does not wind the
+  steps**. Above the band it normally waits **15 s** for the temperature response; once the control temperature
+  reaches LIMIT it uses the 3 s control loop instead. It holds while the control temperature is still moving
+  toward the band, so a single over-temperature reading does not wind the
   current down to the minimum. It keeps charging even above the limit, down to a **60 mA minimum**, and only stops
   after the control temperature stays at least **2.0 °C above LIMIT for 5 minutes** with current already at the
   minimum and without a 0.5 °C cooling trend; it resumes below LIMIT−0.5 °C. The controller uses a rate-limited
@@ -86,7 +87,8 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
     (duty 1/2) it tracked ~1.503 A. No 60 mA swing appeared in the fuel-gauge current and the temperature stayed
     smooth. That is averaging, not a claim that the charger's instantaneous code is 10 mA.
   - The target is persisted in `/run/mu300-battery/smart-target`, and downward settle timing uses
-    `smart-target-ts` (15 s since the last target change), not the measured current (which PWM now averages).
+    `smart-target-ts` (15 s above the band, 3 s control loop at/above LIMIT), not the measured current (which
+    PWM now averages).
     The target is stepped from itself, not from the quantized `constant_charge_current` readback. Adding 10 mA to
     the 60 mA readback would repeatedly round back to 60 mA and leave the controller stuck at the minimum (the bug
     fixed in the 2026-12-20 hotfix). A missing target starts at the hardware ceiling when the battery is cool; a
@@ -100,8 +102,10 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
 
 With `SMART=1`, `LIMIT` is not an on/off trip point. The daemon tracks a rate-limited control temperature
 (at most 0.1 °C per 3 s) and the actual pack current (`sc27xx-fgu/current_now`). The target band is
-`LIMIT−0.5..LIMIT−0.2 °C`. The controller changes its target in 10 mA steps, waits 15 s after a target change for
-the temperature response, and pauses while the control temperature is already moving toward the band. When the
+`LIMIT−0.5..LIMIT−0.2 °C`. The controller changes its target in 10 mA steps. Above the band it normally waits
+15 s after a target change for the temperature response; at or above LIMIT it uses the 3 s control loop, so a
+genuine over-temperature is reduced promptly without jumping the current to the minimum. It pauses while the
+control temperature is already moving toward the band. When the
 target is more than 300 mA above the measured pack current (CV, input or charge-stage limit), it first aligns the
 target to the measured current plus 10 mA without lowering the pack current; the next step is the 10 mA reduction.
 The 300 mA guard prevents a normal source/measurement offset (tens of mA) from converting every 10 mA step into a
@@ -117,8 +121,8 @@ fast-charge step, and the SGM41513 option has 10/20/30/60/120 mA steps only with
 the software **target** step. A **PWM current smoothing** switch (default on, config `PWM=1`) enables the
 `mu300-battery-pwm` helper. It branches the charger between the two adjacent 60 mA codes at a 20 Hz slot
 (sigma-delta duty), so the battery/fuel-gauge sees the 10 mA average while the charger only ever receives valid
-60 mA codes. The daemon uses `smart-target-ts` for the 15 s downward settle and falls back to direct quantized
-writes if the helper heartbeat disappears. The target itself is persisted in `smart-target`; the controller does
+60 mA codes. The daemon uses `smart-target-ts` for the downward settle (15 s above the band, 3 s control loop at/above
+LIMIT) and falls back to direct quantized writes if the helper heartbeat disappears. The target itself is persisted in `smart-target`; the controller does
 not use the quantized readback as the base, because a 10 mA increase over a 60 mA readback would round straight
 back and leave the current stuck at 60 mA. This was the 2026-12-20 hotfix. The PWM path was measured on the U30
 Air on 2026-12-21: target 1.51 A (duty 1/6) tracked about 1.483 A, about 9 mA above the constant 1.500 A case's
