@@ -188,7 +188,12 @@ smart_current() {
 
     # P acts on the temperature movement (the first difference); I acts on
     # absolute error through the accumulated target.  Gains are uA per 0.1 C.
-    delta=$(( 30000 * de + 1000 * e ))
+    # While the battery is below the anchor, use a stronger integral action so
+    # the current is pulled back up promptly; above the anchor keep the slower
+    # integral to avoid hunting.
+    ki=1000
+    [ "$e" -lt 0 ] && ki=3000
+    delta=$(( 30000 * de + ki * e ))
     if [ "$delta" -gt 120000 ]; then delta=120000; fi
     if [ "$delta" -lt -120000 ]; then delta=-120000; fi
     target=$((target - delta))
