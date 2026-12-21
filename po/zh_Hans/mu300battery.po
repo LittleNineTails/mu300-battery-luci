@@ -279,3 +279,6 @@ msgstr "温度显示平滑"
 
 msgid "Smooth only the displayed temperature and history; the control loop uses the unsmoothed temperature"
 msgstr "只平滑显示温度和曲线历史；控制回路使用未平滑的温度"
+
+msgid "Remove isolated temperature spikes from the displayed temperature and history; normal slopes are not rate-limited"
+msgstr "只削平显示温度和曲线中的孤立尖峰，不对正常的升降斜率限速"

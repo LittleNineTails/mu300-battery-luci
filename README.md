@@ -35,13 +35,13 @@ AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包�
 **温度显示层（2026-12-21）**：即使内核已经做 settle-hold、10 点平均和 online 保持，FGU 仍会随充电/
 放电电流有约 0.2–0.7 °C 的残余变化。显示层现在是独立开关 `DISPLAY_SMOOTH`（页面上的
 **Temperature display smoothing / 温度显示平滑**，默认开启）：
-- `DISPLAY_SMOOTH=1`：status RPC 把返回给 UI 的历史温度和 `temp`/`display_temp` 重采样为每 3 秒最多
-  变化 0.1 °C；
+- `DISPLAY_SMOOTH=1`：status RPC 对返回给 UI 的历史温度和 `temp`/`display_temp` 做 5 点中值尖峰过滤，
+  只把与局部中值偏差超过 0.5 °C 的孤立采样替换成中值，**不对正常升降斜率做限速**；
 - `DISPLAY_SMOOTH=0`：返回原始 FGU 最近 120 个历史点和原始温度。
 这个开关只改显示/曲线；**热保护、smart current 和 PI 回路继续使用 `effective_temp`，不受它影响**，也不会
 重启充电守护进程。内核的 10 点平均、online 保持和插件 0.5 °C 二次确认仍在；原始 FGU 值始终可从
 `temp_raw` 与 `/run/mu300-battery/history` 读取。
-为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v11.js`；从菜单重新进入电池页即可加载新视图。
+为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v12.js`；从菜单重新进入电池页即可加载新视图。
 
 验证：
 
@@ -148,8 +148,9 @@ sub-threshold changes greater than 0.5 °C on a second sample before feeding
 them to smart current or charge resume. A sample at or above the configured
 stop temperature still stops charging immediately. Raw readings remain in the
 `/run/mu300-battery/history` file for diagnosis. The UI display layer has a separate
-`Temperature display smoothing` switch (`DISPLAY_SMOOTH`, default 1): when on, status/history are resampled to
-max 0.1 °C per 3 s; when off they return the raw last 120 FGU samples. The switch does not restart the charge
+`Temperature display smoothing` switch (`DISPLAY_SMOOTH`, default 1): when on, status/history use a 5-point
+median spike filter (replace only samples 0.3 °C or more from the local median; normal slopes are not
+rate-limited); when off they return the raw last 120 FGU samples. The switch does not restart the charge
 guard and does not feed the temperature guard/PI loop, which still use the confirmed fast temperature. This
 filtering does not assert the NTC is calibrated.
 - **Release thermal limit (解除温控限制充电)**: forces charging regardless of the threshold while the plugin is on.

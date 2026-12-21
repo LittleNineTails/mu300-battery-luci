@@ -275,7 +275,7 @@ return view.extend({
         var thermalBtn = makeSwitch('thermal', _('Thermal charge limit'), _('Use custom stop and resume temperatures; off uses native control'));
         var smartBtn = makeSwitch('smart', _('Smart charge current'), _('Hold below the thermal threshold with 10 mA target steps; keep charging at low current if needed'));
         var pwmBtn = makeSwitch('pwm', _('PWM current smoothing'), _('Dither between adjacent 60 mA charger codes so the average follows the 10 mA smart target'));
-        var smoothBtn = makeSwitch('display_smooth', _('Temperature display smoothing'), _('Smooth only the displayed temperature and history; the control loop uses the unsmoothed temperature'));
+        var smoothBtn = makeSwitch('display_smooth', _('Temperature display smoothing'), _('Remove isolated temperature spikes from the displayed temperature and history; normal slopes are not rate-limited'));
         function setSmartAvailability() {
             var off = !cur.thermal || cur.release;
             smartBtn.input.disabled = off;

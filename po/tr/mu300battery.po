@@ -219,3 +219,6 @@ msgstr "Sıcaklık görüntüsü yumuşatma"
 
 msgid "Smooth only the displayed temperature and history; the control loop uses the unsmoothed temperature"
 msgstr "Yalnızca görüntülenen sıcaklığı ve geçmişi yumuşat; kontrol döngüsü yumuşatılmamış sıcaklığı kullanır"
+
+msgid "Remove isolated temperature spikes from the displayed temperature and history; normal slopes are not rate-limited"
+msgstr "Görüntülenen sıcaklık ve geçmişteki tekil sıcaklık sıçramalarını kaldır; normal eğimler hızla sınırlandırılmaz"

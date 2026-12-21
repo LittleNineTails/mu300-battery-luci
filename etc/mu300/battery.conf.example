@@ -18,5 +18,5 @@ PD=0
 INPUT_3A=0
 # PWM-dither between adjacent hardware charge-current steps (10 mA average targets)
 PWM=1
-# Smooth only the displayed temperature/history (0 = raw curve; control is unaffected)
+# Remove isolated temperature display spikes (0 = raw curve; control is unaffected)
 DISPLAY_SMOOTH=1
