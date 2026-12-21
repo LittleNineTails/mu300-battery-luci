@@ -5,7 +5,7 @@
 'require mu300.common as M';
 
 var callStatus = rpc.declare({ object: 'mu300battery', method: 'status' });
-var callSet = rpc.declare({ object: 'mu300battery', method: 'set', params: ['master', 'show_temp', 'thermal', 'limit', 'resume', 'smart', 'release', 'pd', 'input_3a'] });
+var callSet = rpc.declare({ object: 'mu300battery', method: 'set', params: ['master', 'show_temp', 'thermal', 'limit', 'resume', 'smart', 'release', 'pd', 'input_3a', 'pwm'] });
 
 var CSS = `
 .mbatt-hero{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
@@ -142,7 +142,7 @@ return view.extend({
         if (!s || s.error) return E('p', {}, _('Unable to read battery information.'));
         M.injectCss();
         var notify = function(m) { ui.addNotification(null, E('p', {}, m)); };
-        var cur = { master: !!s.master, show_temp: !!s.show_temp, thermal: !!s.thermal, smart: !!s.smart, release: !!s.release, pd: !!s.pd_config, input_3a: !!s.input_3a, limit: s.limit || 45, resume: s.resume == null ? 40 : s.resume };
+        var cur = { master: !!s.master, show_temp: !!s.show_temp, thermal: !!s.thermal, smart: !!s.smart, release: !!s.release, pd: !!s.pd_config, input_3a: !!s.input_3a, pwm: !!s.pwm, limit: s.limit || 45, resume: s.resume == null ? 40 : s.resume };
 
         var fill = E('span', { class: 'mbatt-fill' });
         var icon = E('span', { class: 'mbatt-icon' }, [
@@ -233,10 +233,10 @@ return view.extend({
         ]);
 
         function args(over) {
-            var v = { master: cur.master, show_temp: cur.show_temp, thermal: cur.thermal, smart: cur.smart, release: cur.release, pd: cur.pd, input_3a: cur.input_3a };
+            var v = { master: cur.master, show_temp: cur.show_temp, thermal: cur.thermal, smart: cur.smart, release: cur.release, pd: cur.pd, input_3a: cur.input_3a, pwm: cur.pwm };
             for (var k in over) v[k] = over[k];
             if (!v.thermal || v.release) v.smart = false;
-            return [v.master ? 1 : 0, v.show_temp ? 1 : 0, v.thermal ? 1 : 0, Number(limit.value), Number(resume.value), v.smart ? 1 : 0, v.release ? 1 : 0, v.pd ? 1 : 0, v.input_3a ? 1 : 0];
+            return [v.master ? 1 : 0, v.show_temp ? 1 : 0, v.thermal ? 1 : 0, Number(limit.value), Number(resume.value), v.smart ? 1 : 0, v.release ? 1 : 0, v.pd ? 1 : 0, v.input_3a ? 1 : 0, v.pwm ? 1 : 0];
         }
         function makeSwitch(key, label, description) {
             var input = E('input', { type: 'checkbox', 'aria-label': label });
@@ -269,7 +269,8 @@ return view.extend({
         var masterBtn = makeSwitch('master', _('Master switch'), _('Enable battery management and data collection'));
         var showBtn = makeSwitch('show_temp', _('Show battery temperature'), _('Display battery temperature on the device dashboard'));
         var thermalBtn = makeSwitch('thermal', _('Thermal charge limit'), _('Use custom stop and resume temperatures; off uses native control'));
-        var smartBtn = makeSwitch('smart', _('Smart charge current'), _('Hold below the thermal threshold with small current steps; keep charging at low current if needed'));
+        var smartBtn = makeSwitch('smart', _('Smart charge current'), _('Hold below the thermal threshold with 10 mA target steps; keep charging at low current if needed'));
+        var pwmBtn = makeSwitch('pwm', _('PWM current smoothing'), _('Dither between adjacent 60 mA charger codes so the average follows the 10 mA smart target'));
         function setSmartAvailability() {
             var off = !cur.thermal || cur.release;
             smartBtn.input.disabled = off;
@@ -296,14 +297,14 @@ return view.extend({
 
         var controls = E('div', { class: 'mud-card' }, [
             E('div', { class: 'mbatt-switches' }, [
-                masterBtn.row, showBtn.row, thermalBtn.row, smartBtn.row, releaseBtn.row, pdBtn.row, in3Btn.row
+                masterBtn.row, showBtn.row, thermalBtn.row, smartBtn.row, pwmBtn.row, releaseBtn.row, pdBtn.row, in3Btn.row
             ]),
             E('div', { class: 'mbatt-threshold' }, [
                 E('span', { style: 'font-size:.8rem;color:var(--text-muted,var(--text-light,#777))' }, _('Thermal threshold')),
                 limit, E('span', { style: 'font-size:.78rem;color:var(--text-muted,var(--text-light,#777))' }, _('°C (20–80, default 45)')), limitBtn
             ]),
             E('div', { class: 'mbatt-threshold' }, [E('span', {}, _('Resume charging at')), resume, E('span', {}, _('°C (below stop temperature)'))]),
-            E('div', { class: 'mud-note' }, _('Smart current aims 0.5-0.2 C below the thermal limit. It changes its target in 10 mA steps and waits for the temperature response (15 s after a real current change), so a single over-temperature reading does not collapse the current to the minimum. It keeps charging beyond the limit; it stops only after the control temperature stays at least 2 C above the limit for 5 minutes at the minimum current with no cooling trend. The charger hardware quantizes the physical current to its own steps; the resume temperature is used only when smart current is off.')),
+            E('div', { class: 'mud-note' }, _('Smart current aims 0.5-0.2 C below the thermal limit. It changes its target in 10 mA steps, waits 15 s after a target change for the temperature response, and holds while the control temperature is still moving. PWM smoothing dithers between the adjacent 60 mA charger codes so the average follows the 10 mA target; the charger itself still sees only two hardware codes. It keeps charging beyond the limit; it stops only after the control temperature stays at least 2 C above the limit for 5 minutes at the minimum current with no cooling trend. The resume temperature is used only when smart current is off.')),
             E('div', { class: 'mud-note' }, _('USB PD calls mu300-usb pd. With a kernel carrying the PD 3A and 3A-charging patches this 3A input switch is usually not needed; it is a backup that forces a 3 A input-current limit (master on, capable source, may exceed the PD/BC1.2 negotiated value). On a stock kernel the driver still caps charge current at 1.98 A.'))
         ]);
 
@@ -563,11 +564,11 @@ return view.extend({
 
         function update(x) {
             if (!x || x.error) return;
-            cur.master = !!x.master; cur.show_temp = !!x.show_temp; cur.thermal = !!x.thermal; cur.smart = !!x.smart; cur.release = !!x.release; cur.pd = !!x.pd_config; cur.input_3a = !!x.input_3a; cur.limit = x.limit; cur.resume = x.resume;
+            cur.master = !!x.master; cur.show_temp = !!x.show_temp; cur.thermal = !!x.thermal; cur.smart = !!x.smart; cur.release = !!x.release; cur.pd = !!x.pd_config; cur.input_3a = !!x.input_3a; cur.pwm = !!x.pwm; cur.limit = x.limit; cur.resume = x.resume;
             if (document.activeElement !== limit) limit.value = x.limit;
             if (document.activeElement !== resume) resume.value = x.resume;
-            var states = [masterBtn, showBtn, thermalBtn, smartBtn, releaseBtn, pdBtn, in3Btn];
-            [x.master, x.show_temp, x.thermal, x.smart, x.release, x.pd_config, x.input_3a].forEach(function(v, i) { if (!states[i].input.disabled) states[i].input.checked = !!v; });
+            var states = [masterBtn, showBtn, thermalBtn, smartBtn, pwmBtn, releaseBtn, pdBtn, in3Btn];
+            [x.master, x.show_temp, x.thermal, x.smart, x.pwm, x.release, x.pd_config, x.input_3a].forEach(function(v, i) { if (!states[i].input.disabled) states[i].input.checked = !!v; });
             smartBtn.input.checked = !!x.thermal && !!x.smart && !x.release;
             setSmartAvailability();
             var cap = isNum(x.capacity) ? x.capacity : null;

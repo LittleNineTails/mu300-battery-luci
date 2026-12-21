@@ -16,3 +16,5 @@ RELEASE=0
 PD=0
 # Force 3 A input current (needs a 3 A source; charge current stays capped at 1.98 A by the driver)
 INPUT_3A=0
+# PWM-dither between adjacent hardware charge-current steps (10 mA average targets)
+PWM=1

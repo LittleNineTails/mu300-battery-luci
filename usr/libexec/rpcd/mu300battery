@@ -1,10 +1,10 @@
 #!/bin/sh
 case "$1:$2" in
-list:) printf '%s\n' '{"status":{},"set":{"master":1,"show_temp":1,"thermal":1,"limit":45,"resume":40,"smart":0,"release":0,"pd":0,"input_3a":0}}' ;;
+list:) printf '%s\n' '{"status":{},"set":{"master":1,"show_temp":1,"thermal":1,"limit":45,"resume":40,"smart":0,"release":0,"pd":0,"input_3a":0,"pwm":1}}' ;;
 call:status)
  . /usr/share/libubox/jshn.sh
  . /etc/mu300/battery.conf 2>/dev/null || true
- MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}
+ MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}; PWM=${PWM:-1}
  RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}
  [ "$THERMAL" = 1 ] || SMART=0
  [ "$RELEASE" = 1 ] && SMART=0
@@ -18,6 +18,7 @@ call:status)
  json_add_boolean smart "$([ "$SMART" = 1 ] && echo 1 || echo 0)"
  json_add_boolean release "$([ "$RELEASE" = 1 ] && echo 1 || echo 0)"
  json_add_boolean input_3a "$([ "$INPUT_3A" = 1 ] && echo 1 || echo 0)"
+ json_add_boolean pwm "$([ "$PWM" = 1 ] && echo 1 || echo 0)"
  _rev=$(cat /sys/class/typec/port0/usb_power_delivery_revision 2>/dev/null)
  case $_rev in ''|0.0) _pdact=0 ;; *) _pdact=1 ;; esac
  json_add_boolean pd "$_pdact"
@@ -112,7 +113,7 @@ call:status)
 call:set)
  . /usr/share/libubox/jshn.sh
  . /etc/mu300/battery.conf 2>/dev/null || true
- MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}
+ MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}; PWM=${PWM:-1}
  RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}
  request='{}'; IFS= read -r request || :; [ -n "$request" ] || request='{}'
  json_load "$request"
@@ -125,7 +126,8 @@ call:set)
  json_get_var v_release release; [ -n "${v_release:-}" ] && RELEASE=$v_release
  json_get_var v_pd pd; [ -n "${v_pd:-}" ] && PD=$v_pd
  json_get_var v_input_3a input_3a; [ -n "${v_input_3a:-}" ] && INPUT_3A=$v_input_3a
- for pair in "MASTER:$MASTER" "SHOW_TEMP:$SHOW_TEMP" "THERMAL:$THERMAL" "SMART:$SMART" "RELEASE:$RELEASE" "PD:$PD" "INPUT_3A:$INPUT_3A"; do
+ json_get_var v_pwm pwm; [ -n "${v_pwm:-}" ] && PWM=$v_pwm
+ for pair in "MASTER:$MASTER" "SHOW_TEMP:$SHOW_TEMP" "THERMAL:$THERMAL" "SMART:$SMART" "RELEASE:$RELEASE" "PD:$PD" "INPUT_3A:$INPUT_3A" "PWM:$PWM"; do
    _v=${pair#*:}; case $_v in 0|1) ;; *) echo '{"error":"invalid switch value"}'; exit 0 ;; esac
  done
  # Smart current has no independent mode: disabling custom thermal control
@@ -147,6 +149,7 @@ SMART=$SMART
 RELEASE=$RELEASE
 PD=$PD
 INPUT_3A=$INPUT_3A
+PWM=$PWM
 CONF
  chmod 600 /etc/mu300/battery.conf
  if [ "$PD" = 1 ]; then /opt/mu300/bin/mu300-usb pd on >/dev/null 2>&1 || true; else /opt/mu300/bin/mu300-usb pd off >/dev/null 2>&1 || true; fi

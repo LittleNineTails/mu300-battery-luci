@@ -10,8 +10,16 @@ BAT=/sys/class/power_supply/sc27xx-fgu
 
 load() {
     . "$CONF" 2>/dev/null || true
-    MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}
+    MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}; PWM=${PWM:-1}
     [ "$RELEASE" = 1 ] && SMART=0
+}
+
+pwm_alive() {
+    [ "$PWM" = 1 ] || return 1
+    _hb=$(cat "$RUN/pwm-alive" 2>/dev/null)
+    case $_hb in ''|*[!0-9]*) return 1 ;; esac
+    _now=$(date +%s)
+    [ $((_now - _hb)) -le 3 ]
 }
 
 charger() {
@@ -144,27 +152,6 @@ smart_current() {
     valid_temp "$ctrl" || return 0
     now=$(date +%s)
 
-    # The charger current register is quantized by the chip (on the U30 Air's
-    # SGM41511 it is a 60 mA step).  "10 mA" below is the target step of the
-    # controller; the physical current still lands on the charger's steps.
-    # Remember real measured current changes so a rapid series of 10 mA
-    # targets cannot collapse the current before the temperature has reacted.
-    prev_actual=$(cat "$RUN/smart-last-actual" 2>/dev/null)
-    case $prev_actual in
-        ''|*[!0-9]*)
-            printf '%s\n' "$actual" > "$RUN/smart-last-actual"
-            echo 0 > "$RUN/smart-last-actual-ts" ;;
-        *)
-            delta=$((actual - prev_actual))
-            [ "$delta" -ge 0 ] || delta=$((-delta))
-            if [ "$delta" -gt 30000 ]; then
-                printf '%s\n' "$now" > "$RUN/smart-last-actual-ts"
-            fi
-            printf '%s\n' "$actual" > "$RUN/smart-last-actual" ;;
-    esac
-    last_actual_change=$(cat "$RUN/smart-last-actual-ts" 2>/dev/null)
-    case $last_actual_change in ''|*[!0-9]*) last_actual_change=0 ;; esac
-
     # A falling control temperature means the previous step is still working;
     # do not take another step in the same direction until the trend settles.
     prev_ctrl=$(cat "$RUN/smart-prev-temp" 2>/dev/null)
@@ -172,32 +159,48 @@ smart_current() {
 
     # Keep the target band just below LIMIT.  The target is persisted: the
     # charger hardware steps are coarser than 10 mA (60 mA on the U30 Air's
-    # SGM41511), so reading constant_charge_current back and adding 10 mA
-    # would never cross the next hardware step and the current would stick at
-    # 60 mA.  The target file advances independently of the quantized readback.
+    # SGM41511).  The PWM helper dithers between adjacent hardware codes; the
+    # target itself is never rounded to a hardware step.  The target-change
+    # timestamp (not the measured current, which PWM now averages) controls
+    # the 15 s settle between downward steps.
     low=$((LIMIT * 10 - 5)); high=$((LIMIT * 10 - 2))
     target=$(cat "$RUN/smart-target" 2>/dev/null)
+    prev_target=$target
     case $target in
         ''|*[!0-9]*)
             # A fresh controller state starts at the maximum when the battery
             # is cool, so a previous minimum is not inherited forever.
             if [ "$ctrl" -lt "$low" ]; then target=$max; else target=$current; fi
-            printf '%s\n' "$target" > "$RUN/smart-target" ;;
+            prev_target= ;;
+    esac
+    last_target_change=$(cat "$RUN/smart-target-ts" 2>/dev/null)
+    case $last_target_change in
+        ''|*[!0-9]*)
+            if [ -n "$prev_target" ]; then
+                # Existing target from an older controller: start the settle
+                # clock now instead of allowing an immediate reduction.
+                last_target_change=$now
+                echo "$now" > "$RUN/smart-target-ts" 2>/dev/null
+            else
+                last_target_change=0
+            fi ;;
     esac
     if [ "$ctrl" -lt "$low" ]; then
         # Spend a 10 mA target step only while the temperature is not still
-        # climbing.  The target, not the quantized readback, is the base.
+        # climbing.
         if [ "$ctrl" -le "$prev_ctrl" ]; then
             target=$((target + 10000))
         fi
     elif [ "$ctrl" -gt "$high" ]; then
-        # After a real measured current change, let the battery react before
-        # asking for another reduction.  A falling temperature is progress.
-        if [ "$ctrl" -ge "$prev_ctrl" ] && [ $((now - last_actual_change)) -ge 15 ]; then
-            if [ "$actual" -gt 0 ] && [ "$target" -gt $((actual + 10000)) ]; then
+        # After a target change, let the battery react before asking for
+        # another reduction.  A falling temperature is progress.
+        if [ "$ctrl" -ge "$prev_ctrl" ] && [ $((now - last_target_change)) -ge 15 ]; then
+            if [ "$actual" -gt 0 ] && [ "$target" -gt $((actual + 300000)) ]; then
                 # The target is far above the measured pack current (CV, input
-                # or charge-stage limit).  Bring it to the measured current
-                # plus 10 mA without lowering the pack current.
+                # or charge-stage limit).  Bring it near the measured current
+                # so further 10 mA steps actually act on the pack current.  The
+                # 300 mA guard keeps a normal current-measurement/source offset
+                # (tens of mA) from turning every 10 mA step into a big jump.
                 target=$((actual + 10000))
             else
                 target=$((target - 10000))
@@ -211,15 +214,36 @@ smart_current() {
     target=$((target / 10000 * 10000))
     [ "$target" -ge 60000 ] || target=60000
     [ "$target" -le "$max" ] || target=$max
-    printf '%s\n' "$target" > "$RUN/smart-target" 2>/dev/null
-    [ "$target" = "$current" ] || echo "$target" > "$CH/constant_charge_current" 2>/dev/null
+    if [ "$target" != "$prev_target" ]; then
+        printf '%s\n' "$target" > "$RUN/smart-target.new" 2>/dev/null && \
+            mv "$RUN/smart-target.new" "$RUN/smart-target" 2>/dev/null
+        echo "$now" > "$RUN/smart-target-ts" 2>/dev/null
+    fi
+
+    # While the procd helper is alive it applies the target by dithering the
+    # two adjacent charger codes.  If it is missing/stale, fall back to direct
+    # (quantized) writes so charging is never left without a target.
+    if pwm_alive; then
+        : > "$RUN/smart-pwm-active"
+    else
+        rm -f "$RUN/smart-pwm-active"
+        [ "$target" = "$current" ] || echo "$target" > "$CH/constant_charge_current" 2>/dev/null
+    fi
 }
 
 restore_current() {
+    # Stop the PWM helper before writing the original current; otherwise its
+    # last high phase could race the restore.
+    had_pwm=0
+    if [ -f "$RUN/smart-pwm-active" ]; then
+        had_pwm=1
+        rm -f "$RUN/smart-pwm-active"
+    fi
+    [ "$had_pwm" = 1 ] && sleep 1
     if [ -f "$RUN/smart-original" ] && [ -n "$CH" ] && [ -w "$CH/constant_charge_current" ]; then
         cat "$RUN/smart-original" > "$CH/constant_charge_current" 2>/dev/null
     fi
-    rm -f "$RUN/smart-original" "$RUN/smart-control-temp" "$RUN/smart-control-ts" "$RUN/smart-over-since" "$RUN/smart-over-temp" "$RUN/smart-prev-temp" "$RUN/smart-last-actual" "$RUN/smart-last-actual-ts" "$RUN/smart-target"
+    rm -f "$RUN/smart-original" "$RUN/smart-control-temp" "$RUN/smart-control-ts" "$RUN/smart-over-since" "$RUN/smart-over-temp" "$RUN/smart-prev-temp" "$RUN/smart-last-actual" "$RUN/smart-last-actual-ts" "$RUN/smart-target" "$RUN/smart-target-ts" "$RUN/smart-pwm-active"
 }
 
 daemon() {
@@ -303,7 +327,8 @@ daemon() {
                     low=$((lim - 5)); severe=$((lim + 20))
                     if valid_temp "$effective_temp"; then
                         control_temp=$(update_smart_temp "$effective_temp")
-                        setpoint=$(cat "$CH/constant_charge_current" 2>/dev/null)
+                        setpoint=$(cat "$RUN/smart-target" 2>/dev/null)
+                        case $setpoint in ''|*[!0-9]*) setpoint=$(cat "$CH/constant_charge_current" 2>/dev/null) ;; esac
                         case $setpoint in ''|*[!0-9]*) setpoint=3000000 ;; esac
                         if [ "$control_temp" -ge "$severe" ] && [ "$setpoint" -le 60000 ]; then
                             now=$(date +%s)
