@@ -213,3 +213,9 @@ msgstr "Akıllı akım, termal sınırın 0.5-0.2 C altını hedefler. Hedefini 
 
 msgid "Smart current holds a temperature anchor 0.4 C below the thermal limit. Every 3 s control cycle it adjusts the 10 mA-quantized target from the temperature error and its slope; there is no fixed two-sided wait band or timer, so over-temperature and recovery act on the next update. PWM smoothing dithers between adjacent 60 mA charger codes so the average follows the target; the charger itself still sees only two hardware codes. It keeps charging beyond the limit; it stops only after the control temperature stays at least 2 C above the limit for 5 minutes at the minimum current with no cooling trend. The resume temperature is used only when smart current is off."
 msgstr "Akıllı akım, sıcaklık çapasını termal sınırın 0.4 C altında tutar. Her 3 s kontrol döngüsünde, 10 mA'ya yuvarlanmış hedefi sıcaklık hatasına ve eğimine göre ayarlar; sabit iki yönlü bekleme bandı veya zamanlayıcı yoktur, bu nedenle aşırı sıcaklık ve toparlanma bir sonraki güncellemede etki eder. PWM yumuşatma, ortalama hedefi izlesin diye komşu 60 mA şarj kodları arasında geçiş yapar; şarj cihazı hâlâ yalnızca iki donanım kodu görür. Sınırın üzerinde de şarj etmeye devam eder; yalnızca kontrol sıcaklığı en az 5 dakika boyunca sınırın 2 C üzerinde kalırsa, akım en düşükteyken ve soğuma eğilimi yoksa durur. Devam sıcaklığı yalnızca akıllı akım kapalıyken kullanılır."
+
+msgid "Temperature display smoothing"
+msgstr "Sıcaklık görüntüsü yumuşatma"
+
+msgid "Smooth only the displayed temperature and history; the control loop uses the unsmoothed temperature"
+msgstr "Yalnızca görüntülenen sıcaklığı ve geçmişi yumuşat; kontrol döngüsü yumuşatılmamış sıcaklığı kullanır"

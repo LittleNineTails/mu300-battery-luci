@@ -32,12 +32,16 @@ AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包�
 [ntc-fix-2026-12-19.md](https://github.com/LittleNineTails/airsim-mu300-6.18/blob/main/docs/ntc-fix-2026-12-19.md)，
 上游补丁随 [dikeckaan/mu300-linux#584](https://github.com/dikeckaan/mu300-linux/pull/584) 提交。
 
-**温度显示层（2026-12-19）**：即使内核已经做 settle-hold、10 点平均和 online 保持，FGU 仍会随充电/
-放电电流有约 0.2–0.7 °C 的残余变化。LuCI 和 device dashboard 的显示温度现在走显示限速：status RPC 把
-历史温度重采样为每 3 秒最多变化 0.1 °C，并把 `temp`/`display_temp` 返回为显示值；原始 FGU 值仍可通过
-`temp_raw` 和 `/run/mu300-battery/history` 文件读取。**热保护和 smart current 仍使用原始 kernel temp，
-不受显示限速影响**。页面需要刷新后生效。
-为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v10.js`；从菜单重新进入电池页即可加载新视图。
+**温度显示层（2026-12-21）**：即使内核已经做 settle-hold、10 点平均和 online 保持，FGU 仍会随充电/
+放电电流有约 0.2–0.7 °C 的残余变化。显示层现在是独立开关 `DISPLAY_SMOOTH`（页面上的
+**Temperature display smoothing / 温度显示平滑**，默认开启）：
+- `DISPLAY_SMOOTH=1`：status RPC 把返回给 UI 的历史温度和 `temp`/`display_temp` 重采样为每 3 秒最多
+  变化 0.1 °C；
+- `DISPLAY_SMOOTH=0`：返回原始 FGU 最近 120 个历史点和原始温度。
+这个开关只改显示/曲线；**热保护、smart current 和 PI 回路继续使用 `effective_temp`，不受它影响**，也不会
+重启充电守护进程。内核的 10 点平均、online 保持和插件 0.5 °C 二次确认仍在；原始 FGU 值始终可从
+`temp_raw` 与 `/run/mu300-battery/history` 读取。
+为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v11.js`；从菜单重新进入电池页即可加载新视图。
 
 验证：
 
@@ -143,9 +147,11 @@ line of defence. The plugin now confirms
 sub-threshold changes greater than 0.5 °C on a second sample before feeding
 them to smart current or charge resume. A sample at or above the configured
 stop temperature still stops charging immediately. Raw readings remain in the
-`/run/mu300-battery/history` file for diagnosis; the UI status/history are display-rate-limited (max
-0.1 °C per 3 s) while the guard and smart current still use the raw kernel temperature. This filtering
-does not assert the NTC is calibrated.
+`/run/mu300-battery/history` file for diagnosis. The UI display layer has a separate
+`Temperature display smoothing` switch (`DISPLAY_SMOOTH`, default 1): when on, status/history are resampled to
+max 0.1 °C per 3 s; when off they return the raw last 120 FGU samples. The switch does not restart the charge
+guard and does not feed the temperature guard/PI loop, which still use the confirmed fast temperature. This
+filtering does not assert the NTC is calibrated.
 - **Release thermal limit (解除温控限制充电)**: forces charging regardless of the threshold while the plugin is on.
 - **USB PD (USB PD)**: real `mu300-usb pd on|off` switch. With the stock kernel the U30 Air PD stack asks
   for 5 V/2 A; with the AirSIM power patches it asks for 5 V/3 A. The sink still never requests 9 V/20 V

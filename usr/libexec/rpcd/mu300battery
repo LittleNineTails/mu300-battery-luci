@@ -1,10 +1,10 @@
 #!/bin/sh
 case "$1:$2" in
-list:) printf '%s\n' '{"status":{},"set":{"master":1,"show_temp":1,"thermal":1,"limit":45,"resume":40,"smart":0,"release":0,"pd":0,"input_3a":0,"pwm":1}}' ;;
+list:) printf '%s\n' '{"status":{},"set":{"master":1,"show_temp":1,"thermal":1,"limit":45,"resume":40,"smart":0,"release":0,"pd":0,"input_3a":0,"pwm":1,"display_smooth":1},"set_display":{"display_smooth":1}}' ;;
 call:status)
  . /usr/share/libubox/jshn.sh
  . /etc/mu300/battery.conf 2>/dev/null || true
- MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}; PWM=${PWM:-1}
+ MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}; PWM=${PWM:-1}; DISPLAY_SMOOTH=${DISPLAY_SMOOTH:-1}
  RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}
  [ "$THERMAL" = 1 ] || SMART=0
  [ "$RELEASE" = 1 ] && SMART=0
@@ -19,6 +19,7 @@ call:status)
  json_add_boolean release "$([ "$RELEASE" = 1 ] && echo 1 || echo 0)"
  json_add_boolean input_3a "$([ "$INPUT_3A" = 1 ] && echo 1 || echo 0)"
  json_add_boolean pwm "$([ "$PWM" = 1 ] && echo 1 || echo 0)"
+ json_add_boolean display_smooth "$([ "$DISPLAY_SMOOTH" = 1 ] && echo 1 || echo 0)"
  _rev=$(cat /sys/class/typec/port0/usb_power_delivery_revision 2>/dev/null)
  case $_rev in ''|0.0) _pdact=0 ;; *) _pdact=1 ;; esac
  json_add_boolean pd "$_pdact"
@@ -55,34 +56,41 @@ call:status)
  fi
  [ -e /run/mu300/power/switch-failed ] && json_add_boolean base_guard_off 1 || json_add_boolean base_guard_off 0
  [ -e /run/mu300-battery/guard-taken ] || [ -e /run/mu300-battery/we-off ] && json_add_boolean takeover 1 || json_add_boolean takeover 0
- # The displayed graph is rate-limited; the raw history file remains intact for diagnostics.
+ # 2026-12-21: display smoothing is a display-only switch.  The control loop
+ # always uses the fast temperature; this only changes temp/display_temp and
+ # the history sent to the UI.  DISPLAY_SMOOTH=1 keeps the old max 0.1 C/3 s
+ # display resampler; DISPLAY_SMOOTH=0 returns raw FGU history.
  _hist_disp=
  _display_temp=
  if [ -r /run/mu300-battery/history ]; then
-   _hist_disp=$(tail -n 240 /run/mu300-battery/history | awk '
-     BEGIN { have=0; out_t=0; out_temp=0 }
-     {
-       t=$1+0; temp=$5+0
-       if (!have) {
-         have=1; out_t=t; out_temp=temp
-       } else if (temp == out_temp) {
-         out_t=t
-       } else {
-         allowed=int((t-out_t)/3)
-         if (allowed > 0) {
-           if (temp > out_temp) {
-             if (temp-out_temp > allowed) out_temp=out_temp+allowed
-             else out_temp=temp
-           } else {
-             if (out_temp-temp > allowed) out_temp=out_temp-allowed
-             else out_temp=temp
-           }
+   if [ "$DISPLAY_SMOOTH" = 1 ]; then
+     _hist_disp=$(tail -n 240 /run/mu300-battery/history | awk '
+       BEGIN { have=0; out_t=0; out_temp=0 }
+       {
+         t=$1+0; temp=$5+0
+         if (!have) {
+           have=1; out_t=t; out_temp=temp
+         } else if (temp == out_temp) {
            out_t=t
+         } else {
+           allowed=int((t-out_t)/3)
+           if (allowed > 0) {
+             if (temp > out_temp) {
+               if (temp-out_temp > allowed) out_temp=out_temp+allowed
+               else out_temp=temp
+             } else {
+               if (out_temp-temp > allowed) out_temp=out_temp-allowed
+               else out_temp=temp
+             }
+             out_t=t
+           }
          }
-       }
-       $5=out_temp
-       print
-     }' | tail -n 120)
+         $5=out_temp
+         print
+       }' | tail -n 120)
+   else
+     _hist_disp=$(tail -n 120 /run/mu300-battery/history)
+   fi
    [ -n "$_hist_disp" ] && json_add_string history "$(printf '%s\n' "$_hist_disp" | tr '\n' ';')"
    _display_temp=$(printf '%s\n' "$_hist_disp" | tail -n 1 | awk '{print $5}')
  fi
@@ -113,7 +121,7 @@ call:status)
 call:set)
  . /usr/share/libubox/jshn.sh
  . /etc/mu300/battery.conf 2>/dev/null || true
- MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}; PWM=${PWM:-1}
+ MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}; PWM=${PWM:-1}; DISPLAY_SMOOTH=${DISPLAY_SMOOTH:-1}
  RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}
  request='{}'; IFS= read -r request || :; [ -n "$request" ] || request='{}'
  json_load "$request"
@@ -150,10 +158,25 @@ RELEASE=$RELEASE
 PD=$PD
 INPUT_3A=$INPUT_3A
 PWM=$PWM
+DISPLAY_SMOOTH=$DISPLAY_SMOOTH
 CONF
  chmod 600 /etc/mu300/battery.conf
  if [ "$PD" = 1 ]; then /opt/mu300/bin/mu300-usb pd on >/dev/null 2>&1 || true; else /opt/mu300/bin/mu300-usb pd off >/dev/null 2>&1 || true; fi
  if [ "$MASTER" = 1 ]; then /etc/init.d/mu300-battery restart >/dev/null 2>&1 || true; else /etc/init.d/mu300-battery stop >/dev/null 2>&1 || true; fi
+ echo '{"ok":true}' ;;
+call:set_display)
+ . /usr/share/libubox/jshn.sh
+ . /etc/mu300/battery.conf 2>/dev/null || true
+ DISPLAY_SMOOTH=${DISPLAY_SMOOTH:-1}
+ request='{}'; IFS= read -r request || :; [ -n "$request" ] || request='{}'
+ json_load "$request"
+ json_get_var v_display_smooth display_smooth
+ case $v_display_smooth in 0|1) DISPLAY_SMOOTH=$v_display_smooth ;; *) echo '{"error":"invalid display_smooth value"}'; exit 0 ;; esac
+ CONF=/etc/mu300/battery.conf
+ [ -f "$CONF" ] || : > "$CONF"
+ grep -q '^DISPLAY_SMOOTH=' "$CONF" 2>/dev/null || echo 'DISPLAY_SMOOTH=1' >> "$CONF"
+ sed -i "s/^DISPLAY_SMOOTH=.*/DISPLAY_SMOOTH=$DISPLAY_SMOOTH/" "$CONF"
+ chmod 600 "$CONF"
  echo '{"ok":true}' ;;
 *) exit 1 ;;
 esac
