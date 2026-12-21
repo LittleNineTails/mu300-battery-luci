@@ -12,6 +12,7 @@ load() {
     . "$CONF" 2>/dev/null || true
     MASTER=${MASTER:-1}; SHOW_TEMP=${SHOW_TEMP:-1}; THERMAL=${THERMAL:-1}; LIMIT=${LIMIT:-45}; RESUME=${RESUME:-$((LIMIT - 5))}; SMART=${SMART:-0}; RELEASE=${RELEASE:-0}; PD=${PD:-0}; INPUT_3A=${INPUT_3A:-0}; PWM=${PWM:-1}
     [ "$RELEASE" = 1 ] && SMART=0
+    [ "$SMART" = 1 ] && PWM=1 || PWM=0
 }
 
 pwm_alive() {

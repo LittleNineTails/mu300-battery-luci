@@ -6,7 +6,6 @@
 
 var callStatus = rpc.declare({ object: 'mu300battery', method: 'status' });
 var callSet = rpc.declare({ object: 'mu300battery', method: 'set', params: ['master', 'show_temp', 'thermal', 'limit', 'resume', 'smart', 'release', 'pd', 'input_3a', 'pwm'] });
-var callSetDisplay = rpc.declare({ object: 'mu300battery', method: 'set_display', params: ['display_smooth'] });
 
 var CSS = `
 .mbatt-hero{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
@@ -247,10 +246,7 @@ return view.extend({
                 input.disabled = true;
                 var next = input.checked;
                 var over = {}; over[key] = next;
-                var pending = key === 'display_smooth'
-                    ? callSetDisplay(next ? 1 : 0)
-                    : callSet.apply(null, args(over));
-                pending.then(function(r) {
+                callSet.apply(null, args(over)).then(function(r) {
                     if (!r || !r.ok) throw new Error(_((r && r.error) || 'Save failed'));
                     cur[key] = next;
                     input.disabled = false;
@@ -274,8 +270,6 @@ return view.extend({
         var showBtn = makeSwitch('show_temp', _('Show battery temperature'), _('Display battery temperature on the device dashboard'));
         var thermalBtn = makeSwitch('thermal', _('Thermal charge limit'), _('Use custom stop and resume temperatures; off uses native control'));
         var smartBtn = makeSwitch('smart', _('Smart charge current'), _('Hold below the thermal threshold with 10 mA target steps; keep charging at low current if needed'));
-        var pwmBtn = makeSwitch('pwm', _('PWM current smoothing'), _('Dither between adjacent 60 mA charger codes so the average follows the 10 mA smart target'));
-        var smoothBtn = makeSwitch('display_smooth', _('Temperature display smoothing'), _('Remove isolated temperature spikes from the displayed temperature and history; normal slopes are not rate-limited'));
         function setSmartAvailability() {
             var off = !cur.thermal || cur.release;
             smartBtn.input.disabled = off;
@@ -302,7 +296,7 @@ return view.extend({
 
         var controls = E('div', { class: 'mud-card' }, [
             E('div', { class: 'mbatt-switches' }, [
-                masterBtn.row, showBtn.row, thermalBtn.row, smartBtn.row, pwmBtn.row, smoothBtn.row, releaseBtn.row, pdBtn.row, in3Btn.row
+                masterBtn.row, showBtn.row, thermalBtn.row, smartBtn.row, releaseBtn.row, pdBtn.row, in3Btn.row
             ]),
             E('div', { class: 'mbatt-threshold' }, [
                 E('span', { style: 'font-size:.8rem;color:var(--text-muted,var(--text-light,#777))' }, _('Thermal threshold')),
@@ -572,8 +566,8 @@ return view.extend({
             cur.master = !!x.master; cur.show_temp = !!x.show_temp; cur.thermal = !!x.thermal; cur.smart = !!x.smart; cur.release = !!x.release; cur.pd = !!x.pd_config; cur.input_3a = !!x.input_3a; cur.pwm = !!x.pwm; cur.display_smooth = !!x.display_smooth; cur.limit = x.limit; cur.resume = x.resume;
             if (document.activeElement !== limit) limit.value = x.limit;
             if (document.activeElement !== resume) resume.value = x.resume;
-            var states = [masterBtn, showBtn, thermalBtn, smartBtn, pwmBtn, smoothBtn, releaseBtn, pdBtn, in3Btn];
-            [x.master, x.show_temp, x.thermal, x.smart, x.pwm, x.display_smooth, x.release, x.pd_config, x.input_3a].forEach(function(v, i) { if (!states[i].input.disabled) states[i].input.checked = !!v; });
+            var states = [masterBtn, showBtn, thermalBtn, smartBtn, releaseBtn, pdBtn, in3Btn];
+            [x.master, x.show_temp, x.thermal, x.smart, x.release, x.pd_config, x.input_3a].forEach(function(v, i) { if (!states[i].input.disabled) states[i].input.checked = !!v; });
             smartBtn.input.checked = !!x.thermal && !!x.smart && !x.release;
             setSmartAvailability();
             var cap = isNum(x.capacity) ? x.capacity : null;

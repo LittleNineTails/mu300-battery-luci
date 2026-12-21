@@ -33,15 +33,14 @@ AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包�
 上游补丁随 [dikeckaan/mu300-linux#584](https://github.com/dikeckaan/mu300-linux/pull/584) 提交。
 
 **温度显示层（2026-12-21）**：即使内核已经做 settle-hold、10 点平均和 online 保持，FGU 仍会随充电/
-放电电流有约 0.2–0.7 °C 的残余变化。显示层现在是独立开关 `DISPLAY_SMOOTH`（页面上的
-**Temperature display smoothing / 温度显示平滑**，默认开启）：
+放电电流有约 0.2–0.7 °C 的残余变化。显示层开关已隐藏，但仍保留配置项 `DISPLAY_SMOOTH`（默认开启）：
 - `DISPLAY_SMOOTH=1`：status RPC 对返回给 UI 的历史温度和 `temp`/`display_temp` 做 5 点中值尖峰过滤，
-  只把与局部中值偏差超过 0.5 °C 的孤立采样替换成中值，**不对正常升降斜率做限速**；
+  只把与局部中值偏差达到 0.3 °C 以上的孤立采样替换成中值，**不对正常升降斜率做限速**；
 - `DISPLAY_SMOOTH=0`：返回原始 FGU 最近 120 个历史点和原始温度。
 这个开关只改显示/曲线；**热保护、smart current 和 PI 回路继续使用 `effective_temp`，不受它影响**，也不会
 重启充电守护进程。内核的 10 点平均、online 保持和插件 0.5 °C 二次确认仍在；原始 FGU 值始终可从
 `temp_raw` 与 `/run/mu300-battery/history` 读取。
-为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v12.js`；从菜单重新进入电池页即可加载新视图。
+为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v13.js`；从菜单重新进入电池页即可加载新视图。
 
 验证：
 
@@ -82,8 +81,9 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   limit may further reduce that ceiling. Disabling custom thermal control automatically persists `SMART=0`.
   - **Physical current resolution and PWM**: the charger IC quantizes the current; the U30 Air's SGM41511
     (BQ25601 class) uses 60 mA per ICHG step, and the SGM41513 alternative has 10/20/30/60/120 mA steps depending
-    on the range. With **PWM current smoothing** (default on; the UI switch writes `PWM=1/0`; a missing config key
-    defaults to 1), the `mu300-battery-pwm` procd helper sigma-delta dithers at 20 Hz between the two adjacent
+    on the range. PWM current smoothing is automatic with smart current: `SMART=1` forces `PWM=1`, and `SMART=0` forces
+    `PWM=0`; there is no separate UI switch (the config key is hidden). The `mu300-battery-pwm` procd helper
+    sigma-delta dithers at 20 Hz between the two adjacent
     60 mA codes so the average follows the 10 mA PI target. The charger still only receives two valid hardware
     codes. If the helper heartbeat (every 0.5 s) is missing for more than 3 s, the daemon falls back to direct
     quantized writes. On the U30 Air, target 1.51 A (duty 1/6 of 1.50/1.56 A) tracked about 1.483 A; target
@@ -121,8 +121,9 @@ recovery is below `LIMIT−0.5 °C`. The normal stop/resume pair (`RESUME`) is k
 
 The charger's current register is the limiting hardware: the U30 Air's SGM41511 (BQ25601 class) has a 60 mA
 fast-charge step, and the SGM41513 option has 10/20/30/60/120 mA steps only within separate ranges. The 10 mA is
-the software target step. A **PWM current smoothing** switch (default on, config `PWM=1`) enables the
-`mu300-battery-pwm` helper. It branches the charger between the two adjacent 60 mA codes at a 20 Hz slot
+the software target step. PWM current smoothing is tied to smart current: `SMART=1` forces `PWM=1`, and
+`SMART=0` forces `PWM=0`; the switch is hidden from the UI. `PWM=1` enables the `mu300-battery-pwm` helper. It
+branches the charger between the two adjacent 60 mA codes at a 20 Hz slot
 (sigma-delta duty), so the battery/fuel-gauge sees the 10 mA average while the charger only ever receives valid
 60 mA codes. The daemon uses the PWM helper heartbeat and falls back to direct quantized writes if it disappears.
 The target is persisted in `smart-target`; the controller does not use the quantized readback as the base,
@@ -147,11 +148,10 @@ line of defence. The plugin now confirms
 sub-threshold changes greater than 0.5 °C on a second sample before feeding
 them to smart current or charge resume. A sample at or above the configured
 stop temperature still stops charging immediately. Raw readings remain in the
-`/run/mu300-battery/history` file for diagnosis. The UI display layer has a separate
-`Temperature display smoothing` switch (`DISPLAY_SMOOTH`, default 1): when on, status/history use a 5-point
+`/run/mu300-battery/history` file for diagnosis. The UI display layer has a hidden `DISPLAY_SMOOTH` setting (default 1): when on, status/history use a 5-point
 median spike filter (replace only samples 0.3 °C or more from the local median; normal slopes are not
-rate-limited); when off they return the raw last 120 FGU samples. The switch does not restart the charge
-guard and does not feed the temperature guard/PI loop, which still use the confirmed fast temperature. This
+rate-limited); when off they return the raw last 120 FGU samples. It does not restart the charge guard and does
+not feed the temperature guard/PI loop, which still use the confirmed fast temperature. This
 filtering does not assert the NTC is calibrated.
 - **Release thermal limit (解除温控限制充电)**: forces charging regardless of the threshold while the plugin is on.
 - **USB PD (USB PD)**: real `mu300-usb pd on|off` switch. With the stock kernel the U30 Air PD stack asks
