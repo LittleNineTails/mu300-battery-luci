@@ -82,6 +82,18 @@ call:status)
            med=v[int((k+1)/2)]
            t=temp[i]
            if ((t-med >= 3) || (med-t >= 3)) t=med
+           # A pure median cannot remove a sustained NTC step (for example
+           # after unplug).  Damp only large multi-sample steps; normal slopes
+           # below 0.2 C/sample pass unchanged.
+           if (i == 1) {
+             out_temp=t
+           } else if (t-out_temp >= 2) {
+             t=out_temp+1; out_temp=t
+           } else if (out_temp-t >= 2) {
+             t=out_temp-1; out_temp=t
+           } else {
+             out_temp=t
+           }
            split(line[i], f, " ")
            f[5]=t
            out=f[1]
