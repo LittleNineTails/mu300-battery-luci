@@ -40,7 +40,7 @@ AirSIM 的早期 DSP Image（`u30air-6.18.67-early-dsp-kernel-candidate`）包�
 这个开关只改显示/曲线；**热保护、smart current 和 PI 回路继续使用 `effective_temp`，不受它影响**，也不会
 重启充电守护进程。内核的 10 点平均、online 保持和插件 0.5 °C 二次确认仍在；原始 FGU 值始终可从
 `temp_raw` 与 `/run/mu300-battery/history` 读取。
-为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v13.js`；从菜单重新进入电池页即可加载新视图。
+为绕过浏览器/LuCI 对旧 JS 的缓存，页面视图已改用 `status-v14.js`；从菜单重新进入电池页即可加载新视图。
 
 验证：
 
@@ -68,10 +68,10 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
   above the snapshot taken when smart control was enabled. Raw samples remain in `/run/mu300-battery/history`.
 - **Smart charge current**: optional temperature-anchored PI controller through the charger's
   `constant_charge_current`. It holds the validated pack temperature near **LIMIT−0.4 °C** (44.6 °C for
-  `LIMIT=45`), not a two-sided wait band. Every 3 s control cycle the target is corrected from the temperature
-  error and its slope: **30 mA per 0.1 °C movement** plus **1 mA per 0.1 °C error per cycle** (3 mA while below the anchor), quantised to
-  **10 mA**, with a **120 mA per-cycle** target slew limit. It therefore responds on the next 3 s update both
-  when the temperature rises and when it falls; there is no fixed 15 s timer. If the target is more than
+  `LIMIT=45`), not a two-sided wait band. Every 1 s control cycle the target is corrected from the fast
+  raw-NTC temperature and its slope: **30 mA per 0.1 °C movement** plus **0.333 mA per 0.1 °C error per cycle**
+  (1 mA while below the anchor), quantised to **10 mA**, with a **50 mA per-cycle** target slew limit. It therefore
+  responds on the next 1 s update both when the temperature rises and when it falls; there is no fixed wait timer. If the target is more than
   **300 mA above the measured pack current** while over the anchor (CV/input/source limit), unattainable
   headroom is collapsed to measured+10 mA before the PI update. It keeps charging even above the limit, down to
   a **60 mA minimum**, and only stops after the control temperature stays at least **2.0 °C above LIMIT for
@@ -104,12 +104,16 @@ dmesg | grep -E "AirSIM DSP|USB PD: input current"          # 预留 + 3000 mA
 
 ### Smart thermal controller (2026-12-21)
 
-With `SMART=1`, `LIMIT` is not an on/off trip point. The daemon uses the confirmed pack temperature
-(`filtered_temp`/`effective_temp`, not the display-rate-limited value) and a fast temperature-anchored PI loop.
-The anchor is `LIMIT−0.4 °C` (44.6 °C for `LIMIT=45`). The stored target is the integral state; every 3 s cycle:
+With `SMART=1`, `LIMIT` is not an on/off trip point. The control path uses a **fast raw-NTC temperature**:
+the `mu300-battery-fasttemp` helper reads PMIC IIO channel 0 and pack current, applies the same 0039/0040
+current/return compensation and voltage-temperature table as the kernel, and writes a 3-sample median to
+`/run/mu300-battery/temp-fast` at 1 Hz. This bypasses the kernel's 2.5 s online/settle hold and 10-point average.
+The kernel temperature remains the display/RPC value (the slow, smooth path). The daemon control loop runs every
+1 s and stores its filtered history every 3 s. The anchor is `LIMIT−0.4 °C` (44.6 °C for `LIMIT=45`). The stored
+target is the integral state; every 1 s cycle:
 
 - `P = 30 mA × temperature movement (0.1 °C units)`
-- `I = 1 mA × temperature error (0.1 °C units)` above the anchor, `3 mA × error` while below it
+- `I = 0.333 mA × temperature error (0.1 °C units)` above the anchor, `1 mA × error` while below it
   (cool-side recovery is deliberately faster)
 - possible target movement is limited to 120 mA per cycle; the target is quantised to 10 mA
 - when the target is more than 300 mA above measured pack current while above the anchor, unattainable
@@ -124,8 +128,14 @@ temperature still drives the hard severe-stop safety: a stop is allowed only aft
 least 2.0 °C above `LIMIT` for five minutes with the target at the 60 mA minimum and no 0.5 °C cooling progress;
 recovery is below `LIMIT−0.5 °C`. The normal stop/resume pair (`RESUME`) is kept for `SMART=0`. A missing target is initialised from the measured
 pack current plus the proportional error term (not the charger setpoint), and ordinary RPC config changes no
-longer restart the charge guard; both avoid a target jump after service/config changes. The PI gains were retuned from 15/3 to 30/1 mA to increase slope anticipation while reducing slow hunting;
-the integral is 3 mA while below the anchor so a cool battery is pulled back up promptly.
+longer restart the charge guard; both avoid a target jump after service/config changes. The PI gains were retuned for the 1 s loop: 30 mA per 0.1 °C movement, 0.333 mA/1 mA per 0.1 °C error
+above/below the anchor, and a 50 mA per-cycle target slew. A battery that is cool is pulled back up promptly
+without the 3 s/15 s hunting.
+
+The fast NTC path also makes charger plug-in safe: when `online` changes 0→1, the daemon arms a 5 s soft
+start that caps the target at 1 A while the control reads the fast temperature. This is a short pre-charge, not a
+permanent current derate. The slow kernel display can still show its 2.5 s settle hold, but the PI does not wait
+for it.
 
 The charger's current register is the limiting hardware: the U30 Air's SGM41511 (BQ25601 class) has a 60 mA
 fast-charge step, and the SGM41513 option has 10/20/30/60/120 mA steps only within separate ranges. The 10 mA is
@@ -186,7 +196,8 @@ filtering does not assert the NTC is calibrated.
   transition from 1 to 0 (within the daemon's 3-second polling interval), not inferred from 100% or current going
   idle. Earlier unplug events are not retroactively fabricated; the first precise timestamp appears after a new
   unplug event while the battery service is running.
-- The daemon samples current/voltage/capacity/temperature every 3 s into `/run/mu300-battery/history` (last 240
+- The daemon reads the fast temperature for control every 1 s and samples current/voltage/capacity/slow
+  temperature every 3 s into `/run/mu300-battery/history` (last 240
   samples) for the sparklines, and capacity/current every 5 minutes into `/mnt/mu300-disk/extra/mu300-battery/level-history`
   (last 288 samples = 24 h, fallback `/run/mu300-battery/level-history`) for the day chart. The fast sparkline history
   is RAM-only; the level history survives plugin restarts and reboots.

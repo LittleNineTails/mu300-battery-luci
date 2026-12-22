@@ -282,3 +282,6 @@ msgstr "只平滑显示温度和曲线历史；控制回路使用未平滑的温
 
 msgid "Remove isolated temperature spikes from the displayed temperature and history; normal slopes are not rate-limited"
 msgstr "只削平显示温度和曲线中的孤立尖峰，不对正常的升降斜率限速"
+
+msgid "Smart current holds a temperature anchor 0.4 C below the thermal limit. Control uses a fast raw-NTC temperature and updates the 10 mA-quantized target every 1 s from the temperature error and its slope; the display keeps the filtered kernel temperature. There is no fixed two-sided wait band, so over-temperature and recovery act on the next update. PWM smoothing dithers between adjacent 60 mA charger codes so the average follows the target; the charger itself still sees only two hardware codes. It keeps charging beyond the limit; it stops only after the control temperature stays at least 2 C above the limit for 5 minutes at the minimum current with no cooling trend. The resume temperature is used only when smart current is off."
+msgstr "智能电流把温度锚定在限制温度下方 0.4 °C。控制使用原始 NTC 的快温度，并且每 1 秒根据温度误差和斜率调整量化到 10 mA 的目标；显示仍使用内核滤波温度。没有固定的双向等待带，所以超温和恢复会在下一周期动作。PWM 平滑在相邻两个 60 mA 充电电流档位间切换，使平均电流跟随目标；充电芯片本身仍只收到两个硬件档位。超过限制仍继续充电；只有控制温度高于限制至少 2 °C 持续 5 分钟、电流已降至最低且无降温趋势时才停充。恢复温度仅在智能电流关闭时使用。"

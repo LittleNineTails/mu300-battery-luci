@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Fast battery NTC temperature for the smart-current control loop.
+
+The kernel sc27xx-fgu temperature property is intentionally filtered: the
+0041 settle hold (2.5 s), 0043 charger-online hold, and 0042 ten-sample
+trimmed average make it good for display but slow for control.  This helper
+reads the same raw NTC IIO channel and current, applies the same U30 Air
+current/ground-drop compensation and voltage-temperature table, and writes a
+3-sample median value to /run/mu300-battery/temp-fast.  The slow kernel
+temperature remains the display value.  If the raw path is unavailable the
+battery daemon keeps using the filtered kernel temperature.
+"""
+import glob
+import math
+import os
+import struct
+import time
+
+RUN = '/run/mu300-battery'
+OUT = RUN + '/temp-fast'
+OUT_TS = RUN + '/temp-fast-ts'
+DT = '/sys/firmware/devicetree/base'
+BAT = '/sys/class/power_supply/sc27xx-fgu'
+
+
+def read_u32(path):
+    with open(path, 'rb') as fh:
+        return struct.unpack('>I', fh.read(4))[0]
+
+
+def read_table(path):
+    with open(path, 'rb') as fh:
+        data = fh.read()
+    vals = struct.unpack('>' + 'i' * (len(data) // 4), data)
+    return [(vals[i], vals[i + 1]) for i in range(0, len(vals), 2)]
+
+
+def find_raw():
+    # PMIC ADC channel 0 is the NTC ("bat-temp" in the FGU DT node).
+    for name in sorted(glob.glob('/sys/bus/iio/devices/iio:device*')):
+        try:
+            if 'adc' in open(name + '/name').read():
+                p = name + '/in_voltage0_input'
+                if os.path.exists(p):
+                    return p
+        except OSError:
+            pass
+    return None
+
+
+class FastTemp:
+    def __init__(self):
+        self.raw = find_raw()
+        self.table = None
+        self.comp_mohm = None
+        self.calib_uohm = None
+        try:
+            self.table = read_table(DT + '/battery/voltage-temp-table')
+            comp = read_u32(DT + '/soc/aon/spi@400000/pmic@0/fgu@800/sprd,comp-resistance-mohm')
+            ir = read_u32(DT + '/battery/ir-rc-micro-ohms')
+            self.comp_mohm = comp + ir // 1000
+            self.calib_uohm = read_u32(DT + '/soc/aon/spi@400000/pmic@0/fgu@800/sprd,calib-resistance-micro-ohms')
+        except (OSError, struct.error):
+            self.table = None
+
+    def sample(self):
+        if not self.raw or not self.table:
+            return None
+        try:
+            raw_mv = int(open(self.raw).read())
+            current_ua = int(open(BAT + '/current_now').read())
+        except (OSError, ValueError):
+            return None
+        current_ma = int(round(current_ua / 1000.0))
+        uv = raw_mv * 1000
+        resistance_vol = math.trunc(current_ma * self.comp_mohm / 10)
+        calib_vol = math.trunc(current_ma * (self.calib_uohm // 10) / 1000) + resistance_vol
+        denom = 187500 - calib_vol
+        if denom:
+            num = (uv / 10 - resistance_vol) * calib_vol
+            temp_vol = math.floor(num / denom + 0.5) if num >= 0 else -math.floor(-num / denom + 0.5)
+            uv = temp_vol * 10 + uv - resistance_vol * 10
+            if uv < 0:
+                uv = 0
+        if uv > self.table[0][0]:
+            return self.table[0][1] - 1000
+        if uv < self.table[-1][0]:
+            return self.table[-1][1] - 1000
+        for i in range(1, len(self.table)):
+            v1, t1 = self.table[i - 1]
+            v2, t2 = self.table[i]
+            if v1 >= uv >= v2:
+                t = t1 + (t2 - t1) * (v1 - uv) / (v1 - v2)
+                return int(round(t)) - 1000
+        return None
+
+
+def atomic_write(path, text):
+    tmp = path + '.tmp'
+    with open(tmp, 'w') as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+def main():
+    os.makedirs(RUN, exist_ok=True)
+    ft = FastTemp()
+    samples = []
+    while True:
+        t0 = time.monotonic()
+        value = ft.sample()
+        if value is not None:
+            samples.append(value)
+            if len(samples) > 3:
+                samples.pop(0)
+            value = sorted(samples)[len(samples) // 2]
+            atomic_write(OUT, str(value) + '\n')
+            atomic_write(OUT_TS, str(int(time.time())) + '\n')
+        delay = 1.0 - (time.monotonic() - t0)
+        if delay > 0:
+            time.sleep(delay)
+
+
+if __name__ == '__main__':
+    if len(os.sys.argv) > 1 and os.sys.argv[1] == '--once':
+        import sys
+        v = FastTemp().sample()
+        print('invalid' if v is None else v)
+        sys.exit(0 if v is not None else 2)
+    main()

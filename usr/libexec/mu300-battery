@@ -191,11 +191,11 @@ smart_current() {
     # While the battery is below the anchor, use a stronger integral action so
     # the current is pulled back up promptly; above the anchor keep the slower
     # integral to avoid hunting.
-    ki=1000
-    [ "$e" -lt 0 ] && ki=3000
+    ki=333
+    [ "$e" -lt 0 ] && ki=1000
     delta=$(( 30000 * de + ki * e ))
-    if [ "$delta" -gt 120000 ]; then delta=120000; fi
-    if [ "$delta" -lt -120000 ]; then delta=-120000; fi
+    if [ "$delta" -gt 50000 ]; then delta=50000; fi
+    if [ "$delta" -lt -50000 ]; then delta=-50000; fi
     target=$((target - delta))
 
     [ "$target" -ge 60000 ] || target=60000
@@ -203,6 +203,11 @@ smart_current() {
     target=$((target / 10000 * 10000))
     [ "$target" -ge 60000 ] || target=60000
     [ "$target" -le "$max" ] || target=$max
+    soft_until=$(cat "$RUN/smart-soft-until" 2>/dev/null)
+    case $soft_until in
+        ''|*[!0-9]*) ;;
+        *) if [ "$now" -lt "$soft_until" ] && [ "$target" -gt 1000000 ]; then target=1000000; fi ;;
+    esac
     echo "$ctrl" > "$RUN/smart-prev-temp" 2>/dev/null
     if [ "$target" != "$prev_target" ]; then
         printf '%s\n' "$target" > "$RUN/smart-target.new" 2>/dev/null && \
@@ -229,7 +234,7 @@ restore_current() {
     if [ -f "$RUN/smart-original" ] && [ -n "$CH" ] && [ -w "$CH/constant_charge_current" ]; then
         cat "$RUN/smart-original" > "$CH/constant_charge_current" 2>/dev/null
     fi
-    rm -f "$RUN/smart-original" "$RUN/smart-control-temp" "$RUN/smart-control-ts" "$RUN/smart-over-since" "$RUN/smart-over-temp" "$RUN/smart-prev-temp" "$RUN/smart-last-actual" "$RUN/smart-last-actual-ts" "$RUN/smart-target" "$RUN/smart-target-ts" "$RUN/smart-control-ts" "$RUN/smart-pwm-active"
+    rm -f "$RUN/smart-original" "$RUN/smart-control-temp" "$RUN/smart-control-ts" "$RUN/smart-over-since" "$RUN/smart-over-temp" "$RUN/smart-prev-temp" "$RUN/smart-last-actual" "$RUN/smart-last-actual-ts" "$RUN/smart-target" "$RUN/smart-target-ts" "$RUN/smart-control-ts" "$RUN/smart-pwm-active" "$RUN/smart-soft-until"
 }
 
 daemon() {
@@ -265,23 +270,33 @@ daemon() {
         cap=$(cat "$BAT/capacity" 2>/dev/null)
         online=
         [ -n "$CH" ] && online=$(cat "$CH/online" 2>/dev/null)
+        now_s=$(date +%s)
+        fast_temp=$(cat "$RUN/temp-fast" 2>/dev/null)
+        fast_ts=$(cat "$RUN/temp-fast-ts" 2>/dev/null)
         case $online in
             0|1)
                 if [ "$prev_online" = 1 ] && [ "$online" = 0 ]; then
                     case $cap in
                         ''|*[!0-9]*) ;;
-                        *) printf '%s %s\n' "$(date +%s)" "$cap" > "$UNPLUG.new" && mv "$UNPLUG.new" "$UNPLUG" ;;
+                        *) printf '%s %s\n' "$now_s" "$cap" > "$UNPLUG.new" && mv "$UNPLUG.new" "$UNPLUG" ;;
                     esac
+                fi
+                if [ "$prev_online" = 0 ] && [ "$online" = 1 ]; then
+                    echo $((now_s + 5)) > "$RUN/smart-soft-until"
                 fi
                 prev_online=$online ;;
         esac
         case $volt$curr$cap in
             ''|*[!0-9-]*) ;;
-            *) echo "$(date +%s) $volt $curr $cap ${temp:-0}" >> "$RUN/history"
-               tail -n 240 "$RUN/history" > "$RUN/history.new" 2>/dev/null && mv "$RUN/history.new" "$RUN/history" ;;
+            *) last_hist=$(cat "$RUN/hist-ts" 2>/dev/null)
+               case $last_hist in ''|*[!0-9]*) last_hist=0 ;; esac
+               if [ $((now_s - last_hist)) -ge 3 ]; then
+                   echo "$now_s $volt $curr $cap ${temp:-0}" >> "$RUN/history"
+                   echo "$now_s" > "$RUN/hist-ts"
+                   tail -n 240 "$RUN/history" > "$RUN/history.new" 2>/dev/null && mv "$RUN/history.new" "$RUN/history"
+               fi ;;
         esac
         # battery level history for the day chart: one sample every 5 minutes, 288 = 24 h
-        now_s=$(date +%s)
         last_lv=$(cat "$LEVEL_TS" 2>/dev/null || echo 0)
         case $cap in
             ''|*[!0-9]*) ;;
@@ -298,7 +313,20 @@ daemon() {
             want=Fast
             if [ "$RELEASE" != 1 ] && [ "$THERMAL" = 1 ]; then
                 lim=$((LIMIT * 10)); res=$((RESUME * 10))
-                if filtered_temp "$temp"; then
+                # Use the raw-NTC fast path for control when its helper is fresh;
+                # the filtered kernel temperature remains the display value.
+                fast_age=
+                case $fast_temp$fast_ts in
+                    ''|*[!0-9]*) ;;
+                    *) fast_age=$((now_s - fast_ts)) ;;
+                esac
+                if [ -n "$fast_temp$fast_ts" ]; then
+                    case $fast_temp in ''|*[!0-9]*) fast_temp= ;; esac
+                    case $fast_ts in ''|*[!0-9]*) fast_ts= ;; esac
+                fi
+                if [ -n "$fast_temp" ] && [ -n "$fast_ts" ] && [ "$fast_age" -ge 0 ] && [ "$fast_age" -le 3 ] && valid_temp "$fast_temp"; then
+                    effective_temp=$fast_temp
+                elif filtered_temp "$temp"; then
                     effective_temp=$temp
                 else
                     effective_temp=$(cat "$RUN/last-temp" 2>/dev/null)
@@ -378,7 +406,7 @@ daemon() {
             handback
             restore_current
         fi
-        sleep 3
+        sleep 1
     done
     restore
 }
